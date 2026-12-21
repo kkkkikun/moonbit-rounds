@@ -84,17 +84,28 @@ moon check && moon test && bash tools/build_web.sh && bash tools/make_samples.sh
 
 GitHub Actions 工作流 `.github/workflows/ci.yml` 在只检出本仓库的 Ubuntu runner 上执行同样步骤。
 
-## 升级检查
+## 跨版本迁移验证
+
+### 正式发布基线（当前公开 `0.1.0`）
 
 ```sh
-# 临时目录，避免改动本仓库依赖
-TMP=$(mktemp -d) && cd "$TMP"
-printf 'name = "kkkkikun/rounds-upgrade-check"\nversion = "0.0.1"\n' > moon.mod
-export PATH="$HOME/.moon/bin:$PATH"
-moon add kkkkikun/moonbit-crdt@0.1.0   # 记录实际解析版本
-moon add kkkkikun/moonbit-crdt@0.2.0   # 若未发布，保留错误并标记升级待办
+# 固定样本来源：从 Mooncakes 真实公开版 0.1.0 生成
+bash tools/make_upgrade_fixtures.sh
+(cd samples/upgrade/0.1.0 && sha256sum -c SHA256SUMS)
+moon check && moon test   # 7/7，含 upgrade_migration_test.mbt
 ```
 
-执行结果与未发布版本的原始错误记录在 `docs/ACCEPTANCE.md`。
+固定样本与生成脚本见 `samples/upgrade/0.1.0/`、`tools/make_upgrade_fixtures.sh`；生成日志 `docs/evidence/h07_fixture_generation.log`。正式 `0.2.0` 升级验证必须等 `0.2.0` 发布到 Mooncakes、`moon.mod` 实际切换到公开 `0.2.0` 后再执行，目前仍是待办（R04 未勾选）。
 
-0.2.0 候选包（尚未发布）的迁移验证方式：在临时 workspace 的 `moon.work` 中并列上游 `dist/moonbit-crdt-0.2.0-candidate.tar.gz` 解压目录与本仓库 `git archive HEAD` 副本，先 `moon tree` 确认依赖解析到 `0.2.0`，再运行 `moon check`、`moon test`、`bash tools/build_web.sh`/等价工作区 JS 构建与浏览器测试；具体结果与日志见 `docs/ACCEPTANCE.md` 的 H05 记录与 `docs/evidence/h05_0.2.0_candidate_*.log`。正式可提交的 `moon.mod` 依赖在 0.2.0 发布前保持 `0.1.0`。
+### 0.2.0 候选包验证（非正式升级）
+
+```sh
+# 传入上游候选包 tar.gz 或已解压目录；只做本地候选验证，不修改本仓库 moon.mod
+bash tools/candidate_upgrade_check.sh ../moonbit-crdt/dist/moonbit-crdt-0.2.0-candidate.tar.gz
+# 可选：在候选 workspace 追加浏览器套件（需 Node/Chrome/playwright-core）
+RUN_BROWSER=1 bash tools/candidate_upgrade_check.sh ../moonbit-crdt/dist/moonbit-crdt-0.2.0-candidate.tar.gz
+```
+
+脚本在临时 workspace 中将仓库副本与候选 `0.2.0` 并列，`moon tree` 断言解析到本地候选 `0.2.0`；执行固定样本校验、`moon check`、`moon test`（下游 7/7，含 `upgrade_migration_test.mbt`；上游依赖 101/101）与候选 JS 构建，并明确打印 `CANDIDATE VALIDATION ONLY` / `NOT A PUBLISHED UPGRADE`。实测日志见 `docs/evidence/h07_candidate_migration.log`，覆盖对照与状态区分见 `docs/UPGRADE.md`。
+
+未发布版本的原始错误与候选包记录另见 `docs/ACCEPTANCE.md`；候选验证不得描述为正式发布版升级完成。

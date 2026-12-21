@@ -1,0 +1,40 @@
+# 跨版本迁移验证（候选与正式分开记录）
+
+当前状态（2026-12-21）：**正式 0.2.0 升级未完成**。`moon.mod` 仍依赖公开版本 `kkkkikun/moonbit-crdt@0.1.0`，`0.2.0` 仅在本地候选包上验证，未发布到 Mooncakes，R04 保持未勾选。
+
+## 正式发布验证（FORMAL）
+
+只使用 Mooncakes 上真实公开的版本，仓库当前公开基线为 `0.1.0`：
+
+- 固定样本：`samples/upgrade/0.1.0/local_record.txt`、`snapshot.txt`，由消费者临时模块安装公开 `kkkkikun/moonbit-crdt@0.1.0` 后经 `Session::save_local()` / `export_snapshot()` 生成，命令 `bash tools/make_upgrade_fixtures.sh`，校验 `samples/upgrade/0.1.0/SHA256SUMS`，生成记录 `docs/evidence/h07_fixture_generation.log`。
+- 长期测试源码：`upgrade_migration_test.mbt`，内嵌上述固定字节，只调用公开 API。当前 `moon.mod` 解析公开 `0.1.0`，`moon test` 7/7（基线回归）。
+- 正式 0.2.0 升级步骤（待 0.2.0 真正发布后执行，当前不可标记完成）：把 `moon.mod` 依赖改为公开 `kkkkikun/moonbit-crdt@0.2.0`，`moon check`、`moon test`（同一 `upgrade_migration_test.mbt` 读取固定 0.1.0 样本并恢复/编辑/重启/双端合并）、`bash tools/build_web.sh`、浏览器双端交班复验，并更新 R04 状态。
+
+## 候选验证（CANDIDATE ONLY）
+
+本地 `0.2.0` 候选包仅用于提前验证公开 API 兼容性，**不是正式升级完成，也不代表已发布**：
+
+```sh
+bash tools/candidate_upgrade_check.sh /path/to/moonbit-crdt-0.2.0-candidate.tar.gz
+# 或传入已解压候选目录；RUN_BROWSER=1 可在候选 workspace 追加浏览器套件
+```
+
+脚本输出顶部和结尾都带 `CANDIDATE VALIDATION ONLY` / `NOT A PUBLISHED UPGRADE` 标识，并执行：
+
+1. 校验固定 `0.1.0` 样本 SHA-256；
+2. 在临时 workspace 并列候选 `moonbit-crdt@0.2.0` 源码与本仓库副本，`moon tree` 断言解析到本地候选 `0.2.0` 而不是 registry `0.1.0`；
+3. `moon check`、`moon test`（含 `upgrade_migration_test.mbt`）、候选包 JS 构建；
+4. 打印 `web/rounds_core.js` SHA-256 与明确的候选结束语。
+
+2026-12-21 对候选包 SHA-256 `9da5c51dc8ea5bd8e50f875f587f076c23427334c8b8f2022e0f8b252d6e8a7a` 的实测：下游 7/7、上游依赖 101/101、`web/rounds_core.js` `38f63b01f76c75968ad8b190c25d6d7efbeaa88c8fa9d887cb5ade26a645320b`，日志 `docs/evidence/h07_candidate_migration.log`。
+
+## 覆盖对照
+
+| 要求 | 固定输入/断言 |
+| --- | --- |
+| 0.1.0 真实公开版本生成记录 | `tools/make_upgrade_fixtures.sh` → `samples/upgrade/0.1.0/{local_record,snapshot}.txt` |
+| 0.2.0 候选版本恢复 | 候选脚本 workspace；`upgrade_migration_test.mbt` 用公开 `decode_local` / `Session::restore` / `decode_snapshot` 恢复 |
+| 继续编辑、保存和重启 | 恢复旧记录后 `move_card`（clock 5）、`add_tag`（clock 6）→保存→重启→`create_card` `alpha@7`→保存→重启→`create_card` `alpha@8`；合并后再保存重启保留身份与字段 |
+| 操作编号连续 | `alpha@7`、`alpha@8`、合并后重启 `alpha@9`；第二设备 `beta@5`，不复用旧编号 |
+| 第二设备导入旧快照 | `Session::start(decode_snapshot(0.1.0 snapshot), ReplicaIdentity("beta",0L))`，clock 4、3 张旧卡、`beta@5` |
+| 后续合并与具体业务字段 | 双向快照交换后收敛为同一 `export_snapshot()`；6 张卡：`alpha@2`「机柜 03」/ issue /「温度偏高」，`alpha@3` 备用电源 / ok，`alpha@7`/`alpha@8`/`beta@5` 各自标题与 pending 状态 |

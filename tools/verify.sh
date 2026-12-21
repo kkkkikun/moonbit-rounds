@@ -6,6 +6,7 @@ export PATH="$HOME/.moon/bin:$PATH"
 moon version --all
 moon check
 moon test
+(cd samples/upgrade/0.1.0 && sha256sum -c SHA256SUMS)
 bash tools/build_web.sh
 bash tools/make_samples.sh
 if [ "${SKIP_BROWSER:-0}" != "1" ]; then
