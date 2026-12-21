@@ -1,0 +1,91 @@
+# 巡记验收记录（G06 / R01–R04）
+
+> **自有下游声明**：`kkkkikun/moonbit-rounds` 由 moonbit-crdt 同一作者维护，是用于验证公开包实际可用性的自有独立下游产品，不计入 B06、C03 或 F05，也不伪装为第三方采用。全部巡检数据均为合成数据。
+
+## 公开包与工具链
+
+- 公开依赖：`kkkkikun/moonbit-crdt@0.1.0`（Mooncakes）。`moon add kkkkikun/moonbit-crdt@0.1.0` 输出 `Using cached kkkkikun/moonbit-crdt@0.1.0`，`moon.mod` 写入 `import { "kkkkikun/moonbit-crdt@0.1.0" }`。下游没有上游源码路径依赖、没有内部字段引用；`.mooncakes/` 为包缓存，已加入 `.gitignore`。
+- 工具链：`moon 0.1.20261126 (ccd306a 2026-11-26)`、`moonc 1.0.0-rc1+3c0520448 (2026-11-26)`、`moonrun 0.1.20261126`、Python 3.10.12、Node v22.21.0、npm 10.9.4、Chrome 159.0.8154.108、`playwright-core@1.65.2`。
+- 主机：WSL2 `Linux 5.15.167.4-microsoft-standard-WSL2 x86_64`，AMD Ryzen 7 8845H（16 核）。移动视口验证尺寸 390×844。
+
+## R01 公开包试接
+
+目标：在独立模块从 Mooncakes 获取 `kkkkikun/moonbit-crdt@0.1.0`，只用公开接口跑通 README 双端故事，先写 MoonBit 测试再做 UI；验证不同身份、编号不复用、保存恢复与双方字段。
+
+- 命令：`moon check`（0 errors）、`moon test` → `Total tests: 6, passed: 6, failed: 0.`（根包 `public_api_test.mbt` 2 例 + `rounds_test.mbt` 4 例）。
+- 公开 API 故事（`public_api_test.mbt`）：`alpha` 建东门/机柜/备用电源，ID 依次 `alpha@1..3`；`save_local` 后 `Session::restore` 保持相同 writer 与 clock=3 并能继续写入；`beta` 只从解码后的快照以新身份启动，创建临时项得到 `beta@4` 后删除，不复制 `alpha` 的本地记录；`alpha` 改名为「机柜 03」，`beta` 标 `issue` 并加标签「温度偏高」，双方互收快照后所有字段一致；`beta` 复查为 `ok` 再交换，双方收敛。另有恢复身份继续写 `dev@2` 不复用 `dev@1` 的用例。
+- 领域层（`rounds.mbt`）只调用公开 `Session`/`Board`/`CardView` API，负责校验、稳定排序、计数、视图投影、临时会话预览与导入；无任何 CRDT 合并逻辑复写。
+
+## R02 离线巡检
+
+目标：首页与清单、断网刷新、编辑并关闭浏览器后重开、状态/标签/计数、存储失败不误报且可重试、同文档多标签避免相同身份并发写。
+
+- 构建：`bash tools/build_web.sh` → `moon check` + `moon build --target js cmd/web`，产物 `web/rounds_core.js` 在 `globalThis.MoonRounds` 上注册 11 个领域函数。
+- 浏览器检查：`node tools/browser_test.cjs --screenshots docs/screenshots` 的 `[r02] ok` 场景通过：
+  - 新建巡检 3 项待检，状态文字为「○ 待检 / ✓ 正常 / ! 异常」（不只靠颜色），标记机柜异常并添加「温度偏高」后计数 1/3、异常 1、待检 2；重命名「机柜 03」后字段与计数保持；异常优先、同组按稳定 ID 排序。
+  - 首次加载并完成 Service Worker 控制后 `context.setOffline(true)` 刷新页面仍可读取；离线标记备用电源正常，计数变为已检 2/异常 1/待检 1；关闭浏览器后以离线状态重新打开，记录、身份、标题、标签与计数保持（IndexedDB + SW 缓存）。
+  - `?failstorage=1` 模拟 IndexedDB 事务中止：界面显示「未保存到本机：模拟存储失败」与可用的「重试保存」，不显示已保存；重试后显示已保存，去掉参数重开记录仍在。
+  - 同一浏览器上下文第二标签页打开同一文档：显示只读横幅与禁用控件，第一标签页仍可写入，第二标签页不误报可写。
+- 截图：`docs/screenshots/01-home-empty.png`、`02-list-issue.png`、`03-offline-edit.png`、`04-storage-failed.png`。
+
+## R03 文件交班
+
+目标：预览、取消、确认、导出；两个隔离浏览器配置完成 README 故事；初始 3 项待检；首次同步后 1 项已检、1 项异常、2 项待检；复查后 1 项已检、0 项异常；重复导入与迟到旧文件不重复计数、不撤销复查；损坏文件、未知状态、错误单号、取消后本机记录不变；记录同字段冲突结果与限制。
+
+- `node tools/browser_test.cjs --screenshots docs/screenshots` 的 `[r03] ok` 场景（两个隔离持久化配置 `r03-a` / `r03-b`）通过：
+  1. A 新建 3 项待检并导出初始交班文件；B 以全新本机身份导入（预览「新增 3 项」，卡 ID 保留 A 的身份前缀，B writer 不同，不复制 A 的本地记录）。
+  2. 双方断网后编辑：A 改名「机柜 03」；B 标「异常」并加「温度偏高」。双方关闭浏览器后离线重开，各自字段保持。
+  3. 断网状态下互相导出并导入文件：预览显示「新增 0 项，变更 1 项」且展示合并后的「机柜 03 · 异常 · 温度偏高」；先取消预览，A 字段与计数不变；再确认合并。双向合并后双方顺序为「机柜 03（异常，温度偏高）、东门、备用电源」，计数已检 1 / 总数 3 / 异常 1 / 待检 2；交班页异常项在前、待检 2 项。
+  4. 重复导入同一文件：预览 0/0，确认后不重复、不改变计数与字段。
+  5. B 复查为正常：计数已检 1 / 异常 0 / 待检 2；交班页异常 0、待检 2；导出状态先显示「已导出 …；之后有修改，需重新导出」，重新导出并合并到 A 后双方一致，标签「温度偏高」保留。
+  6. 迟到旧文件（复查前 B 的异常文件）导入预览 0/0，确认后不撤销复查、不重复计数；重复复查文件同样 0/0。
+- 失败用例验证（均不打开确认弹窗、本机计数与字段不变）：损坏文本 → `invalid_file`「文件已损坏或不是巡记交班文件」；另一单号 → `wrong_document`「这是另一张巡检单的交班文件，不能合并」；同单号未知状态 → `invalid_status`「状态只能是待检、正常或异常」；同单号空标题 → `invalid_title`「名称不能为空，也不能包含制表符或换行」；存储失败见 R02。确认合并前宿主比较当前本机记录与预览基线，不一致会取消并要求重新预览（`web/host.js`）。
+- 同字段并发结果与限制（`rounds_test.mbt` + 编译后 core 实测）：A、B 同时把同一卡改名（A→「机柜 03」、B→「机柜 04」，同一时钟不同写者），双向合并后双方均为「机柜 04」，即库裁决保留一方；**不保证保留双方备注**。不同字段并发（A 改名、B 标记异常+标签）双方字段全部保留并收敛。
+- 截图：`docs/screenshots/05-handover-initial.png`、`06-import-preview.png`、`07-offline-reopen-list.png`、`08-import-preview-changed.png`、`09-handover-after-first-sync.png`、`10-handover-review-ok.png`、`11-list-review-ok.png`、`12-handover-final.png`。
+
+## R04 独立复现与升级
+
+目标：干净副本只检出本仓库完成检查、测试、构建与浏览器交班；保留公开版生成的合成样本与生成命令；第二个公开版本可用时升级、恢复、再编辑并与另一端合并，未发布时标记升级待办；交付复现步骤、截图、失败轨迹与接口问题清单。
+
+- 干净副本（2026-12-21，仅本仓库，复制时排除 `.git`、`_build`、`.mooncakes`、`node_modules`、`docs/screenshots`、`samples`、`web/rounds_core.js`）：
+  ```sh
+  export PATH="$HOME/.moon/bin:$PATH"
+  moon check && moon test && bash tools/build_web.sh && bash tools/make_samples.sh
+  # Windows Git Bash，指向干净副本：
+  node tools/browser_test.cjs --screenshots docs/screenshots
+  ```
+  结果：`moon check` 0 errors（97 个 `test_unqualified_package` 命名风格警告）、`moon test` 6/6；`web/rounds_core.js` 与三份样本重新生成后的 SHA-256 与仓库提交版本逐字节一致；浏览器 `[r02] ok`、`[r03] ok`（含损坏/未知状态/空标题拒绝），共 2 个场景通过并重新生成 12 张截图。原始日志见 `docs/evidence/checks_summary.txt`、`docs/evidence/browser_test.log`、`docs/evidence/artifacts.sha256`。
+- **CI 状态**：`.github/workflows/ci.yml` 已写入只检出本仓库、安装 MoonBit/Node/playwright-core、检查、测试、构建、生成样本、运行浏览器交班的步骤；由于本批禁止推送/公开发布，**GitHub Actions 远程运行尚未执行**，以本地干净副本按同等步骤验证代替，列为待推送后确认项（`docs/evidence/upgrade_check.log` 为升级错误原文）。
+
+### 合成样本
+
+- 生成命令：`bash tools/make_samples.sh`（内部为 `moon run --target native cmd/sample -- initial|invalid-status|empty-title`），只用公开包 API，数据为合成。
+- 样本与 SHA-256（`sha256sum samples/*.rounds`）：
+  - `samples/round-initial.rounds` `4f1887ef356c8b9e2b5e400622077e2a8acc410d9ed42f1a5fad836149c00909`
+  - `samples/invalid-status.rounds` `0fffee203c6d732b3f51ffac82c5e43720d2b2820023d5bdfff6bab3df100f43`
+  - `samples/empty-title.rounds` `ded63e8d4a508455dfe66a90067e088a31bac5fecab33d90014c2e4333aa4368`
+  - 构建产物 `web/rounds_core.js` `cafd81b2df3921ae59bd774d745855ae937ae483fce811614349694abc9935c7`
+- 复现步骤、环境与命令见 `docs/REPRODUCE.md`；CI 工作流 `.github/workflows/ci.yml` 只检出本仓库并执行 `moon check` / `moon test` / 构建 / 样本生成 / 浏览器交班。AI 不可运行 GitHub Actions，已在本地干净副本模拟同样步骤，原始结果填在上方 CLEAN 段落。
+
+### 升级缺口
+
+- 第二个公开版本 `0.2.0` 检查：在临时空模块执行 `moon add kkkkikun/moonbit-crdt@0.2.0` 得到 `Error: Module \`kkkkikun/moonbit-crdt\` has no version 0.2.0`，`moon.mod` 仍保持 `0.1.0`。因此“升级、恢复、再编辑并与另一端合并”按约定标记为**升级待办**，待 0.2.0 发布后执行：改依赖版本 → `moon check/test` → 用新版本生成/恢复记录 → 本端再编辑 → 与旧端快照双向合并 → 复跑浏览器双端交班。
+- 当前 `0.1.0` 公开 API 满足文件快照交班需求；未使用私有字段或本地路径。
+
+## 库接口问题与升级缺口
+
+- **阻塞性缺陷**：本批 R01–R04 未发现阻塞性上游缺陷；最小消费者即本仓库测试与浏览器用例，全部只经公开 API。
+- **非阻塞接口观察**：
+  1. `0.1.0` 没有快照预览/差异 API；巡记通过 `Session::restore` 临时会话 `receive_snapshot` + `view()` 实现“预览不改本机”，可行但没有只读合并/差异摘要的专用接口。
+  2. `0.1.0` 只提供 v1 快照导出；v2 快照/压缩/历史相关 API 不在该公开版本中。第一版文件交班不需要，若后续实时或长期离线同步升级，需依赖 0.2.0 及更高公开 API，并重新评估记录进度/能力协商。
+  3. 同字段并发按库裁决（本库实测同时钟不同写者保留写者序较大一方），宿主无法在公开 API 层提示“该字段被并发覆盖”；产品文档已注明不保证保留双方备注。
+- **升级缺口**：`kkkkikun/moonbit-crdt@0.2.0` 尚未在 Mooncakes 发布（原始错误见上），升级验证列为待办，不计为完成。
+
+## 已知限制
+
+- 自有下游：同一作者维护，仅用于独立下游验证；不计 B06/C03/F05；样本与测试数据全部合成。
+- 仅单张巡检单、移动浏览器 PWA；无账号/云同步/实时同步/照片/定位；快照为可能含明文的全量文件，只适合可信设备间交换；首版不提供删除检查项。
+- 同字段并发遵守库裁决，只保留一方；不支持合并双方备注。
+- 本机身份保存在 `localStorage`、记录保存在 IndexedDB；清除站点数据或换浏览器配置会表现为新设备（需重新导入交班文件）。同一文档多标签通过浏览器 Web Locks 只读保护，不支持跨浏览器实时刷新。
+- 浏览器端断网与重启用 Playwright 持久化配置 + `setOffline` 模拟，并验证了 Service Worker 缓存与 IndexedDB 持久化；未在真实手机硬件上人工试用。
+- 升级到 0.2.0 的验证待公开版本发布后执行；当前仅验证 0.1.0 公开包。

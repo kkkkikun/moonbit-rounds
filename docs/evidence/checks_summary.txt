@@ -1,0 +1,9 @@
+# moon test
+Total tests: 6, passed: 6, failed: 0.
+# moon check
+Finished. moon: ran 3 tasks, now up to date (97 warnings, 0 errors)
+# clean copy check/test/build/samples
+check: Finished. moon: ran 4 tasks, now up to date (97 warnings, 0 errors)
+test: Total tests: 6, passed: 6, failed: 0.
+build: built web/rounds_core.js
+samples: generated samples/*.rounds

@@ -1,0 +1,74 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rounds-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: check / test / build / browser handover
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install MoonBit toolchain
+        run: |
+          curl -fsSL https://cli.moonbitlang.com/install/unix.sh | bash
+          echo "$HOME/.moon/bin" >> "$GITHUB_PATH"
+
+      - name: Toolchain version
+        run: |
+          export PATH="$HOME/.moon/bin:$PATH"
+          moon version --all
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install browser test dependency
+        run: npm install --no-save playwright-core@1.65.2
+
+      - name: moon check
+        run: |
+          export PATH="$HOME/.moon/bin:$PATH"
+          moon check
+
+      - name: moon test (count asserted)
+        run: |
+          export PATH="$HOME/.moon/bin:$PATH"
+          moon test 2>&1 | tee "$RUNNER_TEMP/moon_test.log"
+          grep -E "Total tests: [0-9]+, passed: [0-9]+, failed: 0" "$RUNNER_TEMP/moon_test.log"
+
+      - name: Build web domain bundle
+        run: |
+          export PATH="$HOME/.moon/bin:$PATH"
+          bash tools/build_web.sh
+
+      - name: Generate synthetic samples from published package
+        run: |
+          export PATH="$HOME/.moon/bin:$PATH"
+          bash tools/make_samples.sh
+
+      - name: Browser handover (offline, restart, two profiles, storage failure)
+        run: |
+          export CHROME_PATH="${CHROME_PATH:-$(command -v google-chrome || command -v google-chrome-stable || command -v chromium)}"
+          node tools/browser_test.cjs --screenshots docs/screenshots
+
+      - name: Upload browser screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rounds-screenshots
+          path: docs/screenshots
+          if-no-files-found: warn
