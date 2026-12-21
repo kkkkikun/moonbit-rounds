@@ -34,7 +34,8 @@
 - [x] **H02 持续补充异常与并发回归测试**。新增 `h02` 场景：单标签页连续快速编辑串行落盘；`?failstorage=2` 连续失败后第三次重试及重启恢复；导入先提交后过期空白标签新建被拒；持锁标签关闭后另一标签刷新恢复写入。`node tools/browser_test.cjs --only h02` 全过，日志 `docs/evidence/h02.log`。
 - [x] **H03 治理检查警告与修正验收状态**。`moon check` 的 97 条 `test_unqualified_package` 警告全部来自 `rounds_test.mbt` 未 Qualified 引用本包函数；改为 `@moonbit-rounds.*` 后 `moon check` 0 warnings、0 errors，`moon test` 6/6。PLAN 的 R04 改为部分完成（未勾选），补齐远程 CI 与 0.2.0 升级缺口；修正交接记录与验收文档状态。
 - [x] **H04 干净构建与 CI 复核**。本仓库 `git archive HEAD` 至 `/tmp/moonbit-rounds-h04-clean` 后按 CI 步骤复核：`moon check` 0 warnings/0 errors、`moon test` 6/6、`bash tools/build_web.sh`、`bash tools/make_samples.sh`，重建前后 `web/rounds_core.js` 与 `samples/*.rounds` SHA-256 逐字节一致；Windows Node 对干净副本运行浏览器测试并截图，`[r02] ok`、`[r03] ok`、`[h01] ok`、`[h02] ok` 共 4 场景通过。原始日志 `docs/evidence/h04_clean_build.log`、`docs/evidence/h04_browser_test.log`。远程 GitHub Actions 仍因未授权推送未运行。
+- [x] **H05 0.2.0 公开 API 迁移验证与发布准备**。临时 workspace 并列公开 `0.2.0` 候选源码包与下游 HEAD，`moon tree` 解析依赖为 `kkkkikun/moonbit-crdt@0.2.0`（本地候选，未发布）；下游 `moon check` 通过、`moon test` 6/6、候选包构建 `web/rounds_core.js`（SHA-256 `38f63b01…`）与样本哈希、4 个浏览器场景全部通过。另用 registry 公开 `0.1.0` 生成本机记录（alpha/round-demo/clock 4），与 `0.1.0` 固定快照一起在 `0.2.0` 候选上恢复、再编辑、与另一设备合并并验证具体字段与快照收敛，临时迁移测试 7/7（原 6 例 + 1 例）；日志 `docs/evidence/h05_0.2.0_candidate_{build,browser,migration}.log`。`moon add kkkkikun/moonbit-crdt@0.2.0` 仍返回 `has no version 0.2.0`，仓库依赖保持公开 `0.1.0`，R04 仍未勾选；上游候选包 SHA-256 `9da5c51d…`、发布 dry-run 与更新见上游 `docs/CANDIDATE.md`、`docs/H05_*.log`。未推送、未发布。
 
 ## 交接
 
-当前 R01–R03 完成，R04 部分完成（本地干净副本通过；远程 GitHub Actions 与 0.2.0 公开版本升级待完成）；H01–H05 见上方整改记录。单独记录模拟双端和真人试用。库的缺陷附最小消费者、预期、实际和版本，交回上游规划者。任何候选包实验与正式安装结果分开。
+当前 R01–R03 完成，R04 部分完成（本地干净副本通过；远程 GitHub Actions 与 0.2.0 正式发布版升级待完成）；H01–H05 本地整改与验证已完成，见上方整改记录，等待高级规划者验收。单独记录模拟双端和真人试用。库的缺陷附最小消费者、预期、实际和版本，交回上游规划者。任何候选包实验与正式安装结果分开。

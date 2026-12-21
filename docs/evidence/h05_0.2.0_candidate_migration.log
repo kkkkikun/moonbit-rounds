@@ -1,0 +1,6 @@
+=== temporary migration test ===
+Total tests: 7, passed: 7, failed: 0. [wasm]
+Total tests: 101, passed: 101, failed: 0. [wasm-gc]
+Total tests: 7, passed: 7, failed: 0. [wasm]
+Total tests: 101, passed: 101, failed: 0. [wasm-gc]
+=== DOWNSTREAM 0.2.0 CANDIDATE MIGRATION OK ===

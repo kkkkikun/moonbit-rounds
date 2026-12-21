@@ -69,8 +69,17 @@
 
 ### 升级缺口
 
-- 第二个公开版本 `0.2.0` 检查：在临时空模块执行 `moon add kkkkikun/moonbit-crdt@0.2.0` 得到 `Error: Module \`kkkkikun/moonbit-crdt\` has no version 0.2.0`，`moon.mod` 仍保持 `0.1.0`。因此“升级、恢复、再编辑并与另一端合并”按约定标记为**升级待办**，待 0.2.0 发布后执行：改依赖版本 → `moon check/test` → 用新版本生成/恢复记录 → 本端再编辑 → 与旧端快照双向合并 → 复跑浏览器双端交班。
+- 第二个公开版本 `0.2.0` 检查：在临时空模块执行 `moon add kkkkikun/moonbit-crdt@0.2.0` 得到 `Error: Module \`kkkkikun/moonbit-crdt\` has no version 0.2.0`，`moon.mod` 仍保持 `0.1.0`。因此正式发布版的“升级、恢复、再编辑并与另一端合并”按约定标记为**升级待办**，待 0.2.0 发布后执行：改依赖版本 → `moon check/test` → 用新版本生成/恢复记录 → 本端再编辑 → 与旧端快照双向合并 → 复跑浏览器双端交班。
+- 2026-12-21 已完成 **0.2.0 候选包** 的公开 API 迁移验证（见 H05）：临时 workspace 中下游以候选 `0.2.0` 构建通过、6/6 测试、4 浏览器场景通过，并以公开 `0.1.0` 生成的本机记录与快照验证恢复、再编辑与双端合并。该结果明确标记为候选包实验，不替代正式发布后的 registry 升级复验。
 - 当前 `0.1.0` 公开 API 满足文件快照交班需求；未使用私有字段或本地路径。
+
+## H01–H05 整改记录
+
+- **H01 多标签页存储竞争修复**：失败复现提交 `379b26e`（`docs/evidence/h01_before_fix.log`：`concurrent blank create must not overwrite stored doc`）；修复提交 `b9c870e`：锁改为与单一 `current` 存储范围一致的记录范围 Web Lock `rounds-record-current`（空白标签页也参与），IndexedDB 写入携带递增 `revision` 并在同一事务比较旧版本，冲突标签页拒绝覆盖并转为只读/提示刷新，Service Worker 缓存升到 `v2`。`node tools/browser_test.cjs --only h01` 覆盖空白页并发新建、旧标签页过期写入、无 Web Locks、导入与新建并发、存储失败重试、重启恢复共 5 项全部通过（`docs/evidence/h01_after_fix.log`），原有 r02/r03 断言未弱化。
+- **H02 异常与并发回归**：新增 h02 四场景——单标签页快速连续编辑串行落盘、`?failstorage=2` 连续失败后重试、先导入后过期空白标签新建被拒、持锁标签关闭后其他标签刷新恢复写入；全部通过（`docs/evidence/h02.log`）。
+- **H03 警告与状态**：97 条 `test_unqualified_package` 警告全部来自 `rounds_test.mbt`；改用 `@moonbit-rounds.*` 后 `moon check` 0 warnings/0 errors，`moon test` 6/6（`docs/evidence/h03_checks.log`）。PLAN 的 R04 与本节上方 R04 状态修正为部分完成/未勾选，保留远程 CI 与正式 0.2.0 升级缺口。
+- **H04 干净构建与 CI 复核**：`git archive HEAD` 干净副本完成 `moon check`、`moon test` 6/6、`build_web`、`make_samples`，重建前后 `web/rounds_core.js` 与三份样本 SHA-256 逐字节一致；浏览器 4 个场景全部通过并重新生成 12 张截图；日志 `docs/evidence/h04_clean_build.log`、`h04_browser_test.log`。远程 GitHub Actions 仍未执行。
+- **H05 0.2.0 候选公开 API 迁移验证与发布准备**：上游 0.2.0 候选包（SHA-256 `9da5c51d…`）通过空目录安装烟测与 `moon publish --dry-run`（未发布，见上游 `docs/H05_*.log`）。临时 workspace `moon tree` 确认下游解析到 `kkkkikun/moonbit-crdt@0.2.0`（本地候选）：`moon check`、`moon test` 6/6、候选 `web/rounds_core.js`（SHA-256 `38f63b01…`）、三份样本哈希与 4 个浏览器场景通过；公开 `0.1.0` 生成的本机记录（writer alpha、doc round-demo、clock 4）与 `0.1.0` 快照在 0.2.0 候选上完成恢复→标记异常/加标签→再保存恢复（clock 6）→新增 `alpha@7`→另一设备 beta 从旧快照启动并合并，具体字段（机柜 03/issue/温度偏高、备用电源 ok、新增项）与快照收敛；临时迁移测试 7/7。原始日志 `docs/evidence/h05_0.2.0_candidate_{build,browser,migration}.log`。`moon add kkkkikun/moonbit-crdt@0.2.0` 仍失败，仓库依赖保持公开 `0.1.0`，R04 不勾选。
 
 ## 库接口问题与升级缺口
 
@@ -88,4 +97,4 @@
 - 同字段并发遵守库裁决，只保留一方；不支持合并双方备注。
 - 本机身份保存在 `localStorage`、记录保存在 IndexedDB；清除站点数据或换浏览器配置会表现为新设备（需重新导入交班文件）。单一 `current` 记录使用记录范围 Web Lock（空白标签页也参与）与 IndexedDB 递增版本校验；其他标签页只读，无 Web Locks 或锁失效时过期标签页写入被拒绝并提示刷新，不支持跨浏览器实时刷新。
 - 浏览器端断网与重启用 Playwright 持久化配置 + `setOffline` 模拟，并验证了 Service Worker 缓存与 IndexedDB 持久化；未在真实手机硬件上人工试用。
-- 升级到 0.2.0 的验证待公开版本发布后执行；当前仅验证 0.1.0 公开包。
+- 升级到 0.2.0 的正式验证待公开版本发布后执行；当前仓库依赖仍为 `0.1.0`，0.2.0 候选包迁移验证见 H05，不冒充正式发布版升级完成。

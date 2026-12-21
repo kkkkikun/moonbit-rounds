@@ -94,3 +94,5 @@ moon add kkkkikun/moonbit-crdt@0.2.0   # 若未发布，保留错误并标记升
 ```
 
 执行结果与未发布版本的原始错误记录在 `docs/ACCEPTANCE.md`。
+
+0.2.0 候选包（尚未发布）的迁移验证方式：在临时 workspace 的 `moon.work` 中并列上游 `dist/moonbit-crdt-0.2.0-candidate.tar.gz` 解压目录与本仓库 `git archive HEAD` 副本，先 `moon tree` 确认依赖解析到 `0.2.0`，再运行 `moon check`、`moon test`、`bash tools/build_web.sh`/等价工作区 JS 构建与浏览器测试；具体结果与日志见 `docs/ACCEPTANCE.md` 的 H05 记录与 `docs/evidence/h05_0.2.0_candidate_*.log`。正式可提交的 `moon.mod` 依赖在 0.2.0 发布前保持 `0.1.0`。
