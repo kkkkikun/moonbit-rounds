@@ -1,0 +1,7 @@
+import {
+  "kkkkikun/moonbit-rounds" @rounds,
+}
+
+supported_targets = "-all+js"
+
+pkgtype(kind: "executable")

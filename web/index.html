@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#123047">
+  <title>巡记 · 离线巡检与交班</title>
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="icon" href="./icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="./app.css">
+</head>
+<body data-ready="0">
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">巡</span>
+      <div>
+        <h1>巡记</h1>
+        <p class="subtitle">离线巡检 · 文件交班</p>
+      </div>
+    </div>
+    <div id="readonly-banner" class="banner banner-warn" role="status" hidden>
+      同一巡检单已在另一个标签页打开，本页只读。请关闭其他标签页后刷新。
+    </div>
+  </header>
+
+  <main id="app" class="app">
+    <div id="message" class="message" role="alert" hidden></div>
+
+    <section id="home-view" class="view" aria-label="首页">
+      <div class="card intro-card">
+        <h2>一张巡检单，两台设备交班</h2>
+        <p class="muted">断网也能检查与记录；交班时用文件双向交换，集中查看异常与未检项。</p>
+      </div>
+
+      <div id="home-empty" class="card empty-card">
+        <p class="empty-title">尚未创建或导入巡检单</p>
+        <p class="muted">新建一张巡检单，或导入同事导出的交班文件。第二台设备导入时会以本机新身份接收快照。</p>
+      </div>
+
+      <div id="home-current" class="card current-card" hidden>
+        <div class="row-between">
+          <div>
+            <p class="eyebrow">当前巡检单</p>
+            <p id="home-doc-id" class="mono"></p>
+          </div>
+          <span class="writer-chip">本机身份 <span id="home-writer" class="mono"></span></span>
+        </div>
+        <p id="home-summary" class="summary-line"></p>
+        <p id="home-save-status" class="save-line"></p>
+      </div>
+
+      <div class="home-actions">
+        <button id="new-round-btn" class="btn btn-primary btn-block" type="button">新建巡检</button>
+        <button id="continue-btn" class="btn btn-block" type="button" disabled>继续上次巡检</button>
+        <button id="home-import-btn" class="btn btn-block" type="button">导入交班文件</button>
+      </div>
+    </section>
+
+    <section id="list-view" class="view" aria-label="巡检清单" hidden>
+      <div class="card list-head">
+        <div class="row-between">
+          <div>
+            <p class="eyebrow">巡检清单</p>
+            <p id="list-doc-id" class="mono small"></p>
+          </div>
+          <span class="writer-chip" id="list-writer-chip">本机身份</span>
+        </div>
+        <div class="counts" aria-live="polite">
+          <div class="count-cell"><span class="count-label">已检</span><strong id="count-checked">0</strong><span class="count-sub">/ <span id="count-total">0</span></span></div>
+          <div class="count-cell count-issue"><span class="count-label">异常</span><strong id="count-issues">0</strong></div>
+          <div class="count-cell"><span class="count-label">待检</span><strong id="count-pending">0</strong></div>
+        </div>
+        <p id="save-status" class="save-line" aria-live="polite"></p>
+        <button id="retry-save" class="btn btn-small btn-warn" type="button" hidden>重试保存</button>
+        <div class="filters" role="group" aria-label="筛选检查项">
+          <button class="filter-btn" data-filter="all" type="button" aria-pressed="true">全部</button>
+          <button class="filter-btn" data-filter="pending" type="button" aria-pressed="false">待检</button>
+          <button class="filter-btn" data-filter="issue" type="button" aria-pressed="false">异常</button>
+        </div>
+      </div>
+      <ul id="item-list" class="item-list" aria-label="检查项列表"></ul>
+      <p id="list-empty" class="muted empty-filter" hidden>当前筛选下没有检查项。</p>
+    </section>
+
+    <section id="handover-view" class="view" aria-label="交班页" hidden>
+      <div class="card handover-head">
+        <p class="eyebrow">交班汇总</p>
+        <p id="handover-doc-id" class="mono small"></p>
+        <div class="counts">
+          <div class="count-cell"><span class="count-label">已检</span><strong id="handover-checked">0</strong><span class="count-sub">/ <span id="handover-total">0</span></span></div>
+          <div class="count-cell count-issue"><span class="count-label">异常</span><strong id="handover-issues-total">0</strong></div>
+          <div class="count-cell"><span class="count-label">待检</span><strong id="handover-pending-total">0</strong></div>
+        </div>
+        <div class="status-grid">
+          <div class="status-box">
+            <span class="status-box-label">本机保存</span>
+            <span id="handover-save-status" class="status-box-value"></span>
+          </div>
+          <div class="status-box">
+            <span class="status-box-label">文件导出</span>
+            <span id="handover-export-status" class="status-box-value"></span>
+          </div>
+        </div>
+        <p class="muted small">「已保存到本机」只表示记录写入本机数据库；「已导出」表示已经生成可交给另一台设备的文件，两者不同。</p>
+        <button id="handover-retry-save" class="btn btn-small btn-warn" type="button" hidden>重试保存</button>
+      </div>
+
+      <div class="handover-actions">
+        <button id="export-btn" class="btn btn-primary btn-block" type="button">导出交班文件</button>
+        <button id="handover-import-btn" class="btn btn-block" type="button">导入交班文件</button>
+      </div>
+
+      <div class="card handover-section">
+        <h2>异常项 <span id="handover-issue-count" class="count-pill">0</span></h2>
+        <ul id="handover-issues" class="summary-list"></ul>
+        <p id="handover-issues-empty" class="muted">没有异常项。</p>
+      </div>
+      <div class="card handover-section">
+        <h2>待检项 <span id="handover-pending-count" class="count-pill">0</span></h2>
+        <ul id="handover-pending" class="summary-list"></ul>
+        <p id="handover-pending-empty" class="muted">没有待检项。</p>
+      </div>
+      <p class="muted small footer-note">交班文件是可能含明文的快照，仅供可信设备之间交换。仅使用合成巡检数据。</p>
+    </section>
+  </main>
+
+  <nav class="bottom-nav" aria-label="主导航">
+    <button class="nav-btn" data-route="home" type="button">首页</button>
+    <button class="nav-btn" data-route="list" type="button">清单</button>
+    <button class="nav-btn" data-route="handover" type="button">交班</button>
+  </nav>
+
+  <div id="modal" class="modal" hidden>
+    <div class="modal-backdrop" id="modal-backdrop"></div>
+    <div class="modal-sheet" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+      <h2 id="modal-title"></h2>
+      <div id="modal-body" class="modal-body"></div>
+      <div class="modal-actions">
+        <button id="modal-cancel" class="btn btn-block" type="button">取消</button>
+        <button id="modal-confirm" class="btn btn-primary btn-block" type="button">确认</button>
+      </div>
+    </div>
+  </div>
+
+  <input id="import-file" type="file" accept=".rounds,.txt,text/plain" hidden>
+  <script src="./rounds_core.js"></script>
+  <script src="./host.js"></script>
+</body>
+</html>
