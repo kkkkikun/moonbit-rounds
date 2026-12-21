@@ -31,6 +31,7 @@ const MIME = {
 
 let screenshotDir = null;
 let testsRun = 0;
+let swOverride = null;
 
 function assert(condition, message) {
   if (!condition) {
@@ -57,6 +58,21 @@ function startServer() {
         return;
       }
       if (pathname === "/") pathname = "/index.html";
+      if (pathname === "/__h06_seed") {
+        res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-cache" });
+        res.end("<!doctype html><html><body data-ready=\"1\"><p>seed</p></body></html>");
+        return;
+      }
+      if (pathname === "/__h06_trap") {
+        res.writeHead(200, { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-cache" });
+        res.end("from-network");
+        return;
+      }
+      if (pathname === "/sw.js" && swOverride !== null) {
+        res.writeHead(200, { "Content-Type": "application/javascript; charset=utf-8", "Cache-Control": "no-cache" });
+        res.end(swOverride);
+        return;
+      }
       const file = path.normalize(path.join(WEB_DIR, pathname));
       if (!file.startsWith(WEB_DIR)) {
         res.writeHead(403);
@@ -981,6 +997,153 @@ async function testH02(base, tmpDir) {
   console.log("[h02] ok");
 }
 
+const LEGACY_SW_V2 = `const CACHE_NAME = "moonbit-rounds-v2";
+const ASSETS = [
+  "./",
+  "./index.html",
+  "./app.css",
+  "./host.js",
+  "./rounds_core.js",
+  "./icon.svg",
+  "./manifest.webmanifest",
+];
+self.addEventListener("install", (event) => {
+  event.waitUntil(
+    caches.open(CACHE_NAME).then((cache) => cache.addAll(ASSETS)).then(() => self.skipWaiting())
+  );
+});
+self.addEventListener("activate", (event) => {
+  event.waitUntil(
+    caches.keys().then((keys) =>
+      Promise.all(keys.filter((key) => key !== CACHE_NAME).map((key) => caches.delete(key)))
+    ).then(() => self.clients.claim())
+  );
+});
+self.addEventListener("fetch", (event) => {
+  if (event.request.method !== "GET") return;
+  const url = new URL(event.request.url);
+  if (url.origin !== self.location.origin) return;
+  event.respondWith(
+    caches.match(event.request, { ignoreSearch: true }).then((cached) => {
+      if (cached) return cached;
+      return fetch(event.request).catch(() => new Response("offline", { status: 503, statusText: "Offline" }));
+    })
+  );
+});
+`;
+
+async function testH06(base, tmpDir) {
+  console.log("[h06] service worker cache isolation, upgrade and offline old-page reload");
+  const swSource = fs.readFileSync(path.join(WEB_DIR, "sw.js"), "utf8");
+  const match = swSource.match(/CACHE_NAME\s*=\s*"([^"]+)"/);
+  assert(match, "web/sw.js must declare CACHE_NAME");
+  const currentCache = match[1];
+  const seedUrl = new URL("/__h06_seed", base).href;
+
+  // 1. Pre-existing caches from another app and from unrelated names must
+  // survive activation; only 巡记's own old versioned cache is removed.
+  console.log("[h06] case 1: activation preserves foreign caches and removes only owned history");
+  swOverride = null;
+  const profile1 = path.join(tmpDir, "h06-cleanup");
+  let { context: ctx1, page: seedPage } = await launchProfile(profile1, seedUrl);
+  await seedPage.evaluate(async () => {
+    const other = await caches.open("other-app-cache");
+    await other.put("/foreign-marker", new Response("other-app-data"));
+    const unrelated = await caches.open("moonbit-rounds-unrelated");
+    await unrelated.put("/unrelated-marker", new Response("unrelated-data"));
+    const old = await caches.open("moonbit-rounds-v1");
+    await old.put("/stale-marker", new Response("stale-data"));
+  });
+  await seedPage.goto(base, { waitUntil: "domcontentloaded" });
+  await waitReady(seedPage);
+  await ensureServiceWorker(seedPage);
+  const keys1 = await seedPage.evaluate(() => caches.keys());
+  assert(keys1.includes("other-app-cache"), "foreign app cache preserved: " + keys1.join(","));
+  assert(keys1.includes("moonbit-rounds-unrelated"), "unrelated prefix cache preserved: " + keys1.join(","));
+  assert(!keys1.includes("moonbit-rounds-v1"), "owned old cache removed: " + keys1.join(","));
+  assert(keys1.includes(currentCache), "current owned cache present: " + currentCache + " in " + keys1.join(","));
+  await closeContext(ctx1);
+
+  // 2. A response cached by another same-origin app must never be served by
+  // 巡记's fetch handler; reads are limited to its own cache.
+  console.log("[h06] case 2: reads stay within the app cache");
+  swOverride = null;
+  const profile2 = path.join(tmpDir, "h06-isolation");
+  let { context: ctx2, page: appPage } = await launchProfile(profile2, base);
+  await waitReady(appPage);
+  await ensureServiceWorker(appPage);
+  const trap = await appPage.evaluate(async () => {
+    const url = new URL("/__h06_trap", location.href).href;
+    const foreign = await caches.open("other-app-cache");
+    await foreign.put(url, new Response("from-foreign-cache", { headers: { "Content-Type": "text/plain" } }));
+    const response = await fetch("/__h06_trap", { cache: "no-store" });
+    const text = await response.text();
+    return { text, foreignHas: !!(await foreign.match(url)) };
+  });
+  assertEqual(trap.text, "from-network", "fetch ignores other app cache");
+  assert(trap.foreignHas, "foreign cache entry remains intact");
+  await closeContext(ctx2);
+
+  // 3. Upgrade from the previous v2 service worker to the current one while a
+  // page is open: foreign cache stays, old owned cache is replaced, and the
+  // old page can reload offline using the new cache/app data.
+  console.log("[h06] case 3: version upgrade and old page offline reload");
+  const profile3 = path.join(tmpDir, "h06-upgrade");
+  swOverride = LEGACY_SW_V2;
+  let ctx3;
+  try {
+    let { context, page } = await launchProfile(profile3, base);
+    ctx3 = context;
+    await waitReady(page);
+    await ensureServiceWorker(page);
+    await createRound(page);
+    const doc = await docOf(page);
+    await page.evaluate(async () => {
+      const foreign = await caches.open("other-app-cache");
+      await foreign.put("/foreign-marker", new Response("other-app-data"));
+    });
+    swOverride = null;
+    const changed = await page.evaluate(async () => {
+      const reg = await navigator.serviceWorker.getRegistration();
+      if (!reg) return false;
+      const changedPromise = new Promise((resolve) => {
+        const timer = setTimeout(() => resolve(false), 10000);
+        navigator.serviceWorker.addEventListener("controllerchange", () => {
+          clearTimeout(timer);
+          resolve(true);
+        }, { once: true });
+      });
+      await reg.update();
+      return await changedPromise;
+    });
+    assert(changed, "new service worker took control after update");
+    await page.waitForFunction(async (name) => (await caches.keys()).includes(name), currentCache, { timeout: 10000 });
+    const keys3 = await page.evaluate(() => caches.keys());
+    assert(keys3.includes("other-app-cache"), "foreign cache preserved after upgrade: " + keys3.join(","));
+    assert(!keys3.includes("moonbit-rounds-v2") || currentCache === "moonbit-rounds-v2",
+      "old owned v2 cache removed after upgrade: " + keys3.join(","));
+    assert(keys3.includes(currentCache), "new versioned cache present: " + currentCache);
+    await page.evaluate(() => navigator.serviceWorker.ready);
+    await context.setOffline(true);
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await waitReady(page);
+    await page.click("#continue-btn");
+    await waitList(page);
+    await waitRowsEnabled(page);
+    assertEqual(await docOf(page), doc, "old page reload offline keeps doc");
+    assertEqual(await page.locator("#item-list .item").count(), 3, "old page reload offline keeps items");
+    await closeContext(ctx3);
+  } finally {
+    swOverride = null;
+    if (ctx3) {
+      try { await ctx3.close(); } catch (e) {}
+    }
+  }
+
+  testsRun += 1;
+  console.log("[h06] ok");
+}
+
 async function main() {
   const args = process.argv.slice(2);
   let only = "all";
@@ -1001,6 +1164,7 @@ async function main() {
     if (only === "all" || only === "r03") await testR03(base, tmpDir);
     if (only === "all" || only === "h01") await testH01(base, tmpDir);
     if (only === "all" || only === "h02") await testH02(base, tmpDir);
+    if (only === "all" || only === "h06") await testH06(base, tmpDir);
   } finally {
     if (typeof server.closeAllConnections === "function") server.closeAllConnections();
     await Promise.race([

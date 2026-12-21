@@ -1,0 +1,6 @@
+[h06] service worker cache isolation, upgrade and offline old-page reload
+[h06] case 1: activation preserves foreign caches and removes only owned history
+[fail] browser test: Error: assertion failed: foreign app cache preserved: moonbit-rounds-v2
+    at assert (\\wsl.localhost\Ubuntu-22.04\home\kikun\Competition\moonbit-rounds\tools\browser_test.cjs:38:11)
+    at testH06 (\\wsl.localhost\Ubuntu-22.04\home\kikun\Competition\moonbit-rounds\tools\browser_test.cjs:1061:3)
+    at async main (\\wsl.localhost\Ubuntu-22.04\home\kikun\Competition\moonbit-rounds\tools\browser_test.cjs:1167:43)
