@@ -77,12 +77,13 @@ tar --exclude=.git --exclude=_build --exclude=node_modules -cf - . | tar -xf - -
 cd /tmp/rounds-clean
 export PATH="$HOME/.moon/bin:$PATH"
 moon check && moon test && bash tools/build_web.sh && bash tools/make_samples.sh
+(cd samples/upgrade/0.1.0 && sha256sum -c SHA256SUMS)
 # 在 Windows Git Bash 中：
 # cd //wsl.localhost/Ubuntu-22.04/tmp/rounds-clean
 # node tools/browser_test.cjs --screenshots docs/screenshots
 ```
 
-GitHub Actions 工作流 `.github/workflows/ci.yml` 在只检出本仓库的 Ubuntu runner 上执行同样步骤。
+GitHub Actions 工作流 `.github/workflows/ci.yml` 在只检出本仓库的 Ubuntu runner 上执行同样步骤：安装 MoonBit、Node 22 与 `playwright-core@1.65.2`，`moon check`，从公开 0.1.0 重新生成固定升级样本并校验字节，精确断言 `moon test` 7/7，重建网页包与合成样本并校验字节，检查 Chrome 路径后运行 5 个浏览器场景；本批未推送，远程 Actions 尚未执行，已在本地干净副本按同等步骤复核（`docs/evidence/h09_clean_ci.log`、`h09_browser_test.log`）。
 
 ## 跨版本迁移验证
 

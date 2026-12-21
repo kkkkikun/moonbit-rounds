@@ -1,11 +1,13 @@
 # moon test
-Total tests: 6, passed: 6, failed: 0.
+Total tests: 7, passed: 7, failed: 0.
 # moon check
 Finished. moon: no work to do (0 warnings, 0 errors)
-# clean copy check/test/build/samples (H04)
+# clean copy check/test/fixture/build/samples (H09)
 check: Finished. moon: ran 4 tasks, now up to date (0 warnings, 0 errors)
-test: Total tests: 6, passed: 6, failed: 0.
+upgrade fixture: regenerated from published kkkkikun/moonbit-crdt@0.1.0; SHA256SUMS OK; bytes unchanged
+test: Total tests: 7, passed: 7, failed: 0.
 build: built web/rounds_core.js
 samples: generated samples/*.rounds
-artifacts: web/rounds_core.js + samples/*.rounds SHA-256 unchanged after rebuild
-browser: [ok] browser tests passed (4 scenarios: r02, r03, h01, h02)
+artifacts: web/rounds_core.js + samples/*.rounds + samples/upgrade/0.1.0/*.txt SHA-256 unchanged after rebuild
+browser: [ok] browser tests passed (5 scenarios: r02, r03, h01, h02, h06)
+ci: workflow uses Node 22, exact 7-test count assertion, fixture regeneration, Chrome path check; remote Actions not run yet (no authorized push)

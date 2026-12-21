@@ -1,0 +1,28 @@
+================================================================================
+CANDIDATE VALIDATION ONLY — kkkkikun/moonbit-crdt@0.2.0 candidate workspace
+This is NOT a formal published 0.2.0 upgrade and does not publish anything.
+================================================================================
+=== verify fixed 0.1.0 published-version fixture checksums ===
+local_record.txt: OK
+snapshot.txt: OK
+=== moon workspace tree / dependency resolution ===
+kkkkikun/moonbit-rounds@0.1.0 (local /tmp/rounds-candidate-upgrade.byPXt3/ws/rounds) [workspace member]:
+└─ kkkkikun/moonbit-crdt -> kkkkikun/moonbit-crdt@0.2.0 (local /tmp/rounds-candidate-upgrade.byPXt3/ws/moonbit-crdt-candidate) [workspace member]
+=== toolchain ===
+moon 0.1.20261126 (ccd306a 2026-11-26) ~/.moon/bin/moon
+moonc v1.0.0-rc1+3c0520448 (2026-11-26) ~/.moon/bin/moonc
+moonrun 0.1.20261126 (ccd306a 2026-11-26) ~/.moon/bin/moonrun
+=== moon check (candidate 0.2.0 workspace) ===
+Finished. moon: ran 34 tasks, now up to date
+=== moon test (candidate 0.2.0 workspace; includes H07 migration test) ===
+Total tests: 7, passed: 7, failed: 0. [wasm]
+Total tests: 101, passed: 101, failed: 0. [wasm-gc]
+Total tests: 7, passed: 7, failed: 0. [wasm]
+Total tests: 101, passed: 101, failed: 0. [wasm-gc]
+=== build web bundle with candidate 0.2.0 ===
+Finished. moon: no work to do
+Finished. moon: ran 4 tasks, now up to date
+Artifacts:
+  kkkkikun/moonbit-rounds/cmd/web  js  /tmp/rounds-candidate-upgrade.byPXt3/ws/_build/js/debug/build/kkkkikun/moonbit-rounds/cmd/web/web.js
+38f63b01f76c75968ad8b190c25d6d7efbeaa88c8fa9d887cb5ade26a645320b  web/rounds_core.js
+=== H07 0.2.0 CANDIDATE MIGRATION VALIDATION OK (NOT A PUBLISHED UPGRADE) ===

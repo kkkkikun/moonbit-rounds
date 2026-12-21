@@ -27,14 +27,17 @@ jobs:
           curl -fsSL https://cli.moonbitlang.com/install/unix.sh | bash
           echo "$HOME/.moon/bin" >> "$GITHUB_PATH"
 
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
       - name: Toolchain version
         run: |
           export PATH="$HOME/.moon/bin:$PATH"
           moon version --all
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "22"
+          node --version
+          npm --version
+          python3 --version
 
       - name: Install browser test dependency
         run: npm install --no-save playwright-core@1.65.2
@@ -44,11 +47,18 @@ jobs:
           export PATH="$HOME/.moon/bin:$PATH"
           moon check
 
+      - name: Regenerate fixed 0.1.0 upgrade fixture from published package
+        run: |
+          export PATH="$HOME/.moon/bin:$PATH"
+          bash tools/make_upgrade_fixtures.sh
+          (cd samples/upgrade/0.1.0 && sha256sum -c SHA256SUMS)
+          git diff --exit-code -- samples/upgrade/0.1.0/local_record.txt samples/upgrade/0.1.0/snapshot.txt
+
       - name: moon test (count asserted)
         run: |
           export PATH="$HOME/.moon/bin:$PATH"
           moon test 2>&1 | tee "$RUNNER_TEMP/moon_test.log"
-          grep -E "Total tests: [0-9]+, passed: [0-9]+, failed: 0" "$RUNNER_TEMP/moon_test.log"
+          grep -Eq "Total tests: 7, passed: 7, failed: 0" "$RUNNER_TEMP/moon_test.log"
 
       - name: Build web domain bundle
         run: |
@@ -60,9 +70,18 @@ jobs:
           export PATH="$HOME/.moon/bin:$PATH"
           bash tools/make_samples.sh
 
+      - name: Verify regenerated synthetic samples match committed fixture bytes
+        run: |
+          git diff --exit-code -- samples/round-initial.rounds samples/invalid-status.rounds samples/empty-title.rounds
+
       - name: Browser handover (offline, restart, two profiles, storage failure)
         run: |
-          export CHROME_PATH="${CHROME_PATH:-$(command -v google-chrome || command -v google-chrome-stable || command -v chromium)}"
+          export CHROME_PATH="${CHROME_PATH:-$(command -v google-chrome || command -v google-chrome-stable || command -v chromium || command -v chromium-browser || true)}"
+          if [ -z "$CHROME_PATH" ]; then
+            echo "no Chrome/Chromium found for browser handover test" >&2
+            exit 1
+          fi
+          "$CHROME_PATH" --version
           node tools/browser_test.cjs --screenshots docs/screenshots
 
       - name: Upload browser screenshots
