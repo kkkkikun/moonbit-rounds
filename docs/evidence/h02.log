@@ -1,0 +1,7 @@
+[h02] extra concurrency and failure regressions
+[h02] case 1: rapid sequential edits in one tab
+[h02] case 2: repeated storage failure then retry
+[h02] case 3: import first then stale new round
+[h02] case 4: lock release and tab recovery
+[h02] ok
+[ok] browser tests passed (1 scenarios), temp=C:\Users\kikun\AppData\Local\Temp\rounds-browser-5zj66K

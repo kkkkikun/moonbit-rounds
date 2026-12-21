@@ -844,6 +844,143 @@ async function testH01(base, tmpDir) {
   console.log("[h01] ok");
 }
 
+async function testH02(base, tmpDir) {
+  console.log("[h02] extra concurrency and failure regressions");
+
+  // Rapid edits before the previous write completes must serialize instead of
+  // conflicting with this same tab's own revision chain.
+  console.log("[h02] case 1: rapid sequential edits in one tab");
+  const profile1 = path.join(tmpDir, "h02-rapid");
+  let { context: ctx1, page: rapid } = await launchProfile(profile1, base);
+  await createRound(rapid);
+  const rapidWriter = await writerOf(rapid);
+  const rapidRack = rapidWriter + "@2";
+  const rapidRow = row(rapid, rapidRack);
+  await rapidRow.locator(".btn-set-issue").click();
+  await rapidRow.locator(".tag-input").fill("温度偏高");
+  await rapidRow.locator(".btn-add-tag").click();
+  await rapidRow.locator(".btn-rename").click();
+  await rapidRow.locator(".rename-input").fill("机柜 03");
+  await rapidRow.locator(".btn-rename-save").click();
+  await rapid.waitForFunction(({ cardId }) => {
+    const node = document.querySelector(`#item-list .item[data-id="${cardId}"]`);
+    if (!node) return false;
+    const badge = node.querySelector(".status-badge");
+    const tags = node.querySelector(".tags");
+    const title = node.querySelector(".item-title");
+    return badge && badge.textContent === "! 异常" && title && title.textContent === "机柜 03" &&
+      tags && tags.textContent.includes("温度偏高") &&
+      document.querySelector("#save-status").dataset.state === "saved";
+  }, { cardId: rapidRack }, { timeout: 8000 });
+  const rapidDoc = await docOf(rapid);
+  let stored = await storedSummary(rapid);
+  assert(stored && stored.text.includes("机柜 03") && stored.text.includes("温度偏高"), "rapid saves persisted");
+  await closeContext(ctx1);
+  ({ context: ctx1, page: rapid } = await launchProfile(profile1, base));
+  await waitReady(rapid);
+  await rapid.click("#continue-btn");
+  await waitList(rapid);
+  await waitRowsEnabled(rapid);
+  assertEqual(await docOf(rapid), rapidDoc, "rapid doc after restart");
+  await assertRowState(rapid, rapidRack, { title: "机柜 03", badge: "! 异常", tag: "温度偏高" });
+  await closeContext(ctx1);
+
+  // Two injected storage failures: both must stay unsaved, then the third
+  // retry succeeds and survives restart.
+  console.log("[h02] case 2: repeated storage failure then retry");
+  const profile2 = path.join(tmpDir, "h02-failtwice");
+  let { context: ctx2, page: failPage } = await launchProfile(profile2, base + "?failstorage=2");
+  await createRoundExpectFailure(failPage);
+  await failPage.evaluate(() => {
+    window.__saveStates = [document.querySelector("#save-status").dataset.state];
+    const node = document.querySelector("#save-status");
+    new MutationObserver(() => { window.__saveStates.push(node.dataset.state); })
+      .observe(node, { attributes: true, attributeFilter: ["data-state"] });
+  });
+  await failPage.click("#retry-save");
+  await failPage.waitForFunction(() => {
+    return window.__saveStates.includes("saving") &&
+      document.querySelector("#save-status").dataset.state === "failed";
+  }, null, { timeout: 8000 });
+  assert((await storedSummary(failPage)) === null, "second failed write leaves no stored record");
+  await failPage.click("#retry-save");
+  await waitSaved(failPage);
+  const failDoc = await docOf(failPage);
+  await closeContext(ctx2);
+  ({ context: ctx2, page: failPage } = await launchProfile(profile2, base));
+  await waitReady(failPage);
+  await failPage.click("#continue-btn");
+  await waitList(failPage);
+  await waitRowsEnabled(failPage);
+  assertEqual(await docOf(failPage), failDoc, "third attempt persisted after two failures");
+  await closeContext(ctx2);
+
+  // Reverse import/new race: import commits first, then an old blank tab
+  // creating a new round must be rejected and the imported record retained.
+  console.log("[h02] case 3: import first then stale new round");
+  const profile3 = path.join(tmpDir, "h02-import-first");
+  const initialSample = path.join(SAMPLES_DIR, "round-initial.rounds");
+  let { context: ctx3, page: importA } = await launchProfile(profile3, base, { noWebLocks: true });
+  const newB = await ctx3.newPage();
+  await newB.goto(base, { waitUntil: "domcontentloaded" });
+  await waitReady(newB);
+  await upload(importA, initialSample);
+  await waitModal(importA);
+  await confirmModal(importA);
+  await waitList(importA);
+  await waitSaved(importA);
+  const importedDoc = await docOf(importA);
+  await newB.click("#new-round-btn");
+  await waitConflictOrReadonly(newB);
+  stored = await storedSummary(importA);
+  assert(stored && stored.doc === importedDoc, "stale new round does not overwrite imported record");
+  await closeContext(ctx3);
+  ({ context: ctx3, page: importA } = await launchProfile(profile3, base));
+  await waitReady(importA);
+  await importA.click("#continue-btn");
+  await waitList(importA);
+  await waitRowsEnabled(importA);
+  assertEqual(await docOf(importA), importedDoc, "restart keeps imported record after stale new");
+  await closeContext(ctx3);
+
+  // Closing the record-lock holder releases the scope; a surviving tab can
+  // refresh, acquire it, view the saved record and write again.
+  console.log("[h02] case 4: lock release and tab recovery");
+  const profile4 = path.join(tmpDir, "h02-lock-release");
+  let { context: ctx4, page: holder } = await launchProfile(profile4, base);
+  await createRound(holder);
+  const heldDoc = await docOf(holder);
+  const holderWriter = await writerOf(holder);
+  const holderRack = holderWriter + "@2";
+  const waiter = await ctx4.newPage();
+  await waiter.goto(base, { waitUntil: "domcontentloaded" });
+  await waitReady(waiter);
+  await waiter.waitForFunction(() => {
+    const banner = document.querySelector("#readonly-banner");
+    return banner && !banner.hidden;
+  }, null, { timeout: 8000 });
+  await holder.close();
+  await waiter.reload({ waitUntil: "domcontentloaded" });
+  await waitReady(waiter);
+  assert(await waiter.locator("#readonly-banner").isHidden(), "reloaded waiter acquires released lock");
+  await waiter.click("#continue-btn");
+  await waitList(waiter);
+  await waitRowsEnabled(waiter);
+  assertEqual(await docOf(waiter), heldDoc, "waiter loads record saved by closed holder");
+  await setStatus(waiter, holderRack, "ok");
+  await closeContext(ctx4);
+  ({ context: ctx4, page: holder } = await launchProfile(profile4, base));
+  await waitReady(holder);
+  await holder.click("#continue-btn");
+  await waitList(holder);
+  await waitRowsEnabled(holder);
+  await assertRowState(holder, holderRack, { title: "机柜", badge: "✓ 正常" });
+  await closeContext(ctx4);
+
+  testsRun += 1;
+  console.log("[h02] ok");
+}
+
 async function main() {
   const args = process.argv.slice(2);
   let only = "all";
@@ -863,6 +1000,7 @@ async function main() {
     if (only === "all" || only === "r02") await testR02(base, tmpDir);
     if (only === "all" || only === "r03") await testR03(base, tmpDir);
     if (only === "all" || only === "h01") await testH01(base, tmpDir);
+    if (only === "all" || only === "h02") await testH02(base, tmpDir);
   } finally {
     if (typeof server.closeAllConnections === "function") server.closeAllConnections();
     await Promise.race([
