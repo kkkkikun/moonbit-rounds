@@ -80,6 +80,7 @@
 - **H03 警告与状态**：97 条 `test_unqualified_package` 警告全部来自 `rounds_test.mbt`；改用 `@moonbit-rounds.*` 后 `moon check` 0 warnings/0 errors，`moon test` 6/6（`docs/evidence/h03_checks.log`）。PLAN 的 R04 与本节上方 R04 状态修正为部分完成/未勾选，保留远程 CI 与正式 0.2.0 升级缺口。
 - **H04 干净构建与 CI 复核**：`git archive HEAD` 干净副本完成 `moon check`、`moon test` 6/6、`build_web`、`make_samples`，重建前后 `web/rounds_core.js` 与三份样本 SHA-256 逐字节一致；浏览器 4 个场景全部通过并重新生成 12 张截图；日志 `docs/evidence/h04_clean_build.log`、`h04_browser_test.log`。远程 GitHub Actions 仍未执行。
 - **H05 0.2.0 候选公开 API 迁移验证与发布准备**：上游 0.2.0 候选包（SHA-256 `9da5c51d…`）通过空目录安装烟测与 `moon publish --dry-run`（未发布，见上游 `docs/H05_*.log`）。临时 workspace `moon tree` 确认下游解析到 `kkkkikun/moonbit-crdt@0.2.0`（本地候选）：`moon check`、`moon test` 6/6、候选 `web/rounds_core.js`（SHA-256 `38f63b01…`）、三份样本哈希与 4 个浏览器场景通过；公开 `0.1.0` 生成的本机记录（writer alpha、doc round-demo、clock 4）与 `0.1.0` 快照在 0.2.0 候选上完成恢复→标记异常/加标签→再保存恢复（clock 6）→新增 `alpha@7`→另一设备 beta 从旧快照启动并合并，具体字段（机柜 03/issue/温度偏高、备用电源 ok、新增项）与快照收敛；临时迁移测试 7/7。原始日志 `docs/evidence/h05_0.2.0_candidate_{build,browser,migration}.log`。`moon add kkkkikun/moonbit-crdt@0.2.0` 仍失败，仓库依赖保持公开 `0.1.0`，R04 不勾选。
+- **H06 Service Worker 缓存隔离**：失败复现 `154a4e8`（`docs/evidence/h06_before_fix.log`：激活删除所有非当前版本缓存，其他应用缓存丢失）；修复后 `web/sw.js` 只清理 `^moonbit-rounds-v[0-9]+$` 的自有历史缓存，读取/写入/导航回退仅使用当前版本缓存，缓存名升级 `moonbit-rounds-v3`。`h06` 三场景通过：清理隔离、其他缓存读取陷阱隔离、v2→当前版本升级与旧页面离线重载；全量浏览器 5 场景通过（`docs/evidence/h06_after_fix.log`、`h06_full_suite.log`）。
 
 ## 库接口问题与升级缺口
 

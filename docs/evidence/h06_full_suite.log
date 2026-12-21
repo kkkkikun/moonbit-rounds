@@ -1,0 +1,26 @@
+[r02] offline editing, restart, storage failure, tab lock
+[r02] ok
+[r03] two isolated browsers, file handover, preview/cancel/confirm, invalid files
+[r03] invalid file: corrupt
+[r03] invalid file: invalid-status
+[r03] invalid file: empty-title
+[r03] ok
+[h01] concurrent record writes, stale tabs, no Web Locks, import/new, retry, restart
+[h01] case 1: two blank tabs sharing one record lock
+[h01] case 2: concurrent blank create without Web Locks
+[h01] case 3: old tab stale write without Web Locks
+[h01] case 4: import and new-round race without Web Locks
+[h01] case 5: storage failure and retry
+[h01] ok
+[h02] extra concurrency and failure regressions
+[h02] case 1: rapid sequential edits in one tab
+[h02] case 2: repeated storage failure then retry
+[h02] case 3: import first then stale new round
+[h02] case 4: lock release and tab recovery
+[h02] ok
+[h06] service worker cache isolation, upgrade and offline old-page reload
+[h06] case 1: activation preserves foreign caches and removes only owned history
+[h06] case 2: reads stay within the app cache
+[h06] case 3: version upgrade and old page offline reload
+[h06] ok
+[ok] browser tests passed (5 scenarios), temp=C:\Users\kikun\AppData\Local\Temp\rounds-browser-xi2exJ

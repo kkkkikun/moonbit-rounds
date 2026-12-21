@@ -53,6 +53,7 @@ node tools/browser_test.cjs --only r02
 node tools/browser_test.cjs --only r03
 node tools/browser_test.cjs --only h01
 node tools/browser_test.cjs --only h02
+node tools/browser_test.cjs --only h06
 ```
 
 Windows 本机使用 `C:\Users\kikun\node_modules\playwright-core` 或 `npm install` 安装的 `playwright-core`，Chrome 默认路径 `C:/Program Files/Google/Chrome/Application/chrome.exe`。Linux CI 通过 `CHROME_PATH=$(command -v google-chrome)` 与 `npm install --no-save playwright-core@1.65.2` 运行同一脚本。
@@ -64,8 +65,9 @@ Windows 本机使用 `C:\Users\kikun\node_modules\playwright-core` 或 `npm inst
 3. 模拟 IndexedDB 写入失败（`?failstorage=1`/`?failstorage=2`）不得显示已保存，可重试及重启恢复；
 4. 单一 `current` 记录的记录范围锁：同配置其他空白/已有标签页只读，无 Web Locks 时过期写入被拒绝；
 5. 空白页并发新建、导入与新建竞争、旧标签页过期写入、持锁标签关闭后的锁恢复；
-6. 两台设备文件导出/导入预览/取消/确认、复查、重复导入、迟到旧文件；
-7. 损坏文件、未知状态、空标题、错误单号拒绝且本机记录不变。
+6. Service Worker 只清理自身历史缓存、隔离其他同源应用缓存、版本升级与旧页面离线重载；
+7. 两台设备文件导出/导入预览/取消/确认、复查、重复导入、迟到旧文件；
+8. 损坏文件、未知状态、空标题、错误单号拒绝且本机记录不变。
 
 ## 干净副本验证
 

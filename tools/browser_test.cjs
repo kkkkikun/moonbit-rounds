@@ -1,6 +1,6 @@
-// End-to-end browser checks for 巡记 (R02/R03/R04).
+// End-to-end browser checks for 巡记 (R02/R03/R04/H01/H02/H06).
 // Runs Windows Node + installed Chrome via playwright-core; static server serves ./web.
-// Usage: node tools/browser_test.cjs [--screenshots <dir>] [--only r02|r03]
+// Usage: node tools/browser_test.cjs [--screenshots <dir>] [--only r02|r03|h01|h02|h06]
 
 "use strict";
 
@@ -1117,7 +1117,15 @@ async function testH06(base, tmpDir) {
       return await changedPromise;
     });
     assert(changed, "new service worker took control after update");
-    await page.waitForFunction(async (name) => (await caches.keys()).includes(name), currentCache, { timeout: 10000 });
+    await page.evaluate(async (current) => {
+      const deadline = Date.now() + 10000;
+      while (Date.now() < deadline) {
+        const keys = await caches.keys();
+        if (keys.includes(current) && !keys.includes("moonbit-rounds-v2")) return true;
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+      throw new Error("cache keys did not settle: " + (await caches.keys()).join(","));
+    }, currentCache);
     const keys3 = await page.evaluate(() => caches.keys());
     assert(keys3.includes("other-app-cache"), "foreign cache preserved after upgrade: " + keys3.join(","));
     assert(!keys3.includes("moonbit-rounds-v2") || currentCache === "moonbit-rounds-v2",
