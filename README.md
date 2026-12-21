@@ -1,43 +1,59 @@
 # 巡记 · MoonBit Rounds
 
-一份可以带进无信号机房的巡检清单。两位值班员各自检查设备，交班时交换文件，集中查看还没检查的设备和需要复查的异常。
+**断网照常巡检，交班时用一份文件汇总。** 两位值班员可以各自改设备名称、标记异常、补充标签，回到有信号的地方再交换记录。无需注册。
 
-2026-12-21 已从 Mooncakes 公开版 0.1.0 升级至 0.2.0。moon tree 确认使用 registry 包，moon check、moon test 7/7、两份 0.1.0 固定样本校验与本地 Chrome 五组场景均通过。 见[升级验证](docs/UPGRADE.md)。
+**[打开巡记在线体验 ↗](https://kkkkikun.github.io/moonbit-rounds/)**　·　[试用反馈](https://github.com/kkkkikun/moonbit-rounds/issues/new)　·　[本地运行](#本地运行)
 
-**自有下游声明**　巡记与 moonbit-crdt 由同一作者维护，是用于验证公开发布包实际可用性的自有下游产品，不计入上游 B06、C03 或 F05，也不冒充第三方采用。只使用合成巡检数据。
+| ① 现场标记异常 | ② 核对导入变化 | ③ 查看交班汇总 |
+| :---: | :---: | :---: |
+| ![巡检清单中的异常项和待检项](docs/screenshots/02-list-issue.png) | ![导入交班文件时预览变更项](docs/screenshots/08-import-preview-changed.png) | ![合并后交班页显示异常和待检设备](docs/screenshots/09-handover-after-first-sync.png) |
 
-## 一次交班
+*Chrome 手机视口实测截图，390 × 844，使用模拟巡检数据。*
 
-早班建一张巡检单，列出东门、机柜和备用电源。两台设备在出发前导入同一张单。断网后，甲把「机柜」补充为「机柜 03」，乙将它标为异常并添加「温度偏高」。双方关闭重开，通过文件双向交换。交班页应显示「机柜 03 · 异常 · 温度偏高」，排在待检项前面。接班人复查后改成正常，再次交换，双方的异常数都减少一项。
+## 试一次离线巡检
 
-## 第一版功能
+1. 联网打开[体验站](https://kkkkikun.github.io/moonbit-rounds/)，等页面加载完成。点 **新建巡检**，清单里会有东门、机柜和备用电源。
+2. 断网后，把机柜标为 **异常**，加上「温度偏高」标签。等页面显示 **已保存到本机**，刷新页面，再点 **继续上次巡检**。
+3. 打开 **交班**，应看到 1 项异常、2 项待检。点 **导出交班文件**，把 `.rounds` 文件交给接班人。
 
-- 首页：新建巡检（东门、机柜、备用电源三项待检）、导入交班文件、继续上次巡检；已有单据时新建需确认替换，不会静默覆盖。
-- 清单：顶部显示已检 / 总数 / 异常 / 待检；每项显示名称、稳定 ID、文字状态（待检 / 正常 / 异常，不只靠颜色）、异常描述标签、改名与添加/删除标签；支持全部 / 待检 / 异常筛选；异常优先、同组按稳定 ID 排序。
-- 交班页：汇总异常与待检，区分「已保存到本机」与「已导出」，导出 `.rounds` 文件与导入入口。
-- 离线：首次加载后 Service Worker 缓存静态资源；缓存命名空间与读取范围仅限巡记自身版本缓存，升级时只清理自身旧缓存，保留同源其他应用缓存；IndexedDB 保存本机记录；断网可刷新、编辑、关闭浏览器后重开。
-- 文件交换：导入先预览新增/变更项，确认时校验预览基线防覆盖新修改；重复导入与迟到旧文件不会重复计数或撤销复查；不同单号、损坏文件、未知状态、空标题被拒绝且本机记录不变。
-- 持久化与并发：IndexedDB 写入失败可见且可重试，不会误报已保存；单一 `current` 记录使用记录范围 Web Lock 与递增版本校验，同一配置其他标签页只读，无 Web Locks 时过期写入被拒绝而不是覆盖新记录。
+> 首次访问需要联网。记录保存在当前浏览器的 IndexedDB 中，每个浏览器配置只保留一张当前单据。新建替换、清除站点数据或换设备前，请先导出备份。体验时请用模拟数据，交班文件含明文，只与可信设备交换。
 
-## 运行
+## 两个人改同一项，会留下什么？
+
+先在甲设备新建并导出清单，乙设备通过 **导入交班文件** 接收同一张单。也可以在一台电脑上使用两个独立浏览器配置。分别新建的单据有不同编号，无法合并。
+
+| 甲离线操作 | 乙离线操作 | 双向交班后 |
+| --- | --- | --- |
+| 把「机柜」改为「机柜 03」 | 把该项标为异常并添加「温度偏高」 | 两端都显示「机柜 03 · 异常 · 温度偏高」 |
+
+甲将文件发给乙。乙预览变更、确认合并，再把合并后的文件导回甲。重复导入同一份文件不会重复计数。两人同时修改同一字段时，由同步库选定结果。巡记目前不提供云端实时同步或完整操作审计。
+
+## 本地运行
+
+已提交可直接运行的网页资源。安装 Python 3 后执行以下命令，再访问 [本地站点](http://127.0.0.1:8765/)。
 
 ```sh
-export PATH="$HOME/.moon/bin:$PATH"
+git clone https://github.com/kkkkikun/moonbit-rounds.git
+cd moonbit-rounds
+python3 -m http.server 8765 --directory web
+```
+
+### 修改与验证
+
+领域逻辑由 MoonBit 实现，使用 Mooncakes 公开包 [moonbit-crdt 0.2.0](https://github.com/kkkkikun/moonbit-crdt/releases/tag/v0.2.0)。浏览器负责本机存储、文件交换与离线缓存。两个项目由同一作者维护，巡记作为独立应用验证公开 API 和跨版本升级。
+
+安装 MoonBit、Node.js 22 和 Chrome 后，在仓库根目录运行以下命令。Linux 或 macOS 请将 `CHROME_PATH` 指向 Chrome 可执行文件。
+
+```sh
+moon update
 moon check && moon test
 bash tools/build_web.sh
-cd web && python3 -m http.server 8765
-# 打开 http://127.0.0.1:8765/index.html
-```
-
-浏览器端到端检查（Node 22 + Chrome + `playwright-core`）：
-
-```sh
 npm install --no-save playwright-core@1.65.2
-node tools/browser_test.cjs --screenshots docs/screenshots
+node tools/browser_test.cjs
 ```
 
-## 使用边界
+[产品设计](PLAN.md) · [复现步骤](docs/REPRODUCE.md) · [升级验证](docs/UPGRADE.md) · [CI](https://github.com/kkkkikun/moonbit-rounds/actions/workflows/ci.yml)
 
-第一版做单张巡检单的移动浏览器界面，优先保证离线可写、交班可复核。暂缓账号、云服务、实时同步、照片和定位。快照可能含明文，仅供可信设备间交换。同字段并发采用库的裁决，不能保证保留双方备注。首版不用于安全关键巡检或审计留痕。
+## 反馈
 
-[产品设计与验收](PLAN.md) · [实施约定](AGENTS.md) · [验收记录](docs/ACCEPTANCE.md) · [复现步骤](docs/REPRODUCE.md) · [升级验证](docs/UPGRADE.md)
+[提交试用反馈](https://github.com/kkkkikun/moonbit-rounds/issues/new)，告诉我们你用的设备和浏览器、哪一步遇到了困难、期望看到什么。请勿附上真实巡检数据。当前版本不用于安全关键巡检或审计留痕。

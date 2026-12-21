@@ -45,3 +45,8 @@
 ## 交接
 
 2026-12-21 已从 Mooncakes 公开版 0.1.0 升级至 0.2.0。moon tree 确认使用 registry 包，moon check、moon test 7/7、两份 0.1.0 固定样本校验与本地 Chrome 五组场景均通过。 公开版 0.1.0 的远程基线 CI 50742217623 通过。正式升级已验收。[PR #1 的五组浏览器测试](https://github.com/kkkkikun/moonbit-rounds/actions/runs/50742943283) 和 [main CI](https://github.com/kkkkikun/moonbit-rounds/actions/runs/50743194190) 均通过。 见 docs/evidence/h11_formal_upgrade_build.log 与 h11_formal_upgrade_browser.log。后续等待产品规划。
+
+## R05 公开体验
+
+- [x] [GitHub Pages](https://kkkkikun.github.io/moonbit-rounds/) 通过 [部署工作流](https://github.com/kkkkikun/moonbit-rounds/actions/runs/50748045727) 发布 main 的 web 目录。修改 MoonBit 代码后先执行 bash tools/build_web.sh 并提交生成文件，静态资源更新时同步调整 web/sw.js 的缓存版本。
+- 公开 URL 返回 HTTP 200。Chrome 390 × 844 视口下页面宽度为 390，断网标异常并刷新后继续巡检，异常 1 项、待检 2 项。离线导出的 .rounds 文件在另一独立浏览器配置导入确认后仍为 1 项异常。以上为模拟数据自动化验证，等待真人试用反馈。
