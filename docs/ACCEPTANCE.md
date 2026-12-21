@@ -2,12 +2,12 @@
 
 2026-12-21 已从 Mooncakes 公开版 0.1.0 升级至 0.2.0。moon tree 确认使用 registry 包，moon check、moon test 7/7、两份 0.1.0 固定样本校验与本地 Chrome 五组场景均通过。
 
-以下保留原始基线、候选实验与实施步骤，版本状态以上述正式结果为准。
+正式升级已验收。[PR #1 的五组浏览器测试](https://github.com/kkkkikun/moonbit-rounds/actions/runs/50742943283) 和 [main CI](https://github.com/kkkkikun/moonbit-rounds/actions/runs/50743194190) 均通过。 [正式证据](UPGRADE.md)。下列历史记录按实施时点保留。
 
 > **自有下游声明**：`kkkkikun/moonbit-rounds` 由 moonbit-crdt 同一作者维护，是用于验证公开包实际可用性的自有独立下游产品，不计入 B06、C03 或 F05，也不伪装为第三方采用。全部巡检数据均为合成数据。
 
 ## 公开包与工具链
-
+- 当前依赖为公开版 kkkkikun/moonbit-crdt@0.2.0。早期测试使用 0.1.0。
 - 公开依赖：`kkkkikun/moonbit-crdt@0.1.0`（Mooncakes）。`moon add kkkkikun/moonbit-crdt@0.1.0` 输出 `Using cached kkkkikun/moonbit-crdt@0.1.0`，`moon.mod` 写入 `import { "kkkkikun/moonbit-crdt@0.1.0" }`。下游没有上游源码路径依赖、没有内部字段引用；`.mooncakes/` 为包缓存，已加入 `.gitignore`。
 - 工具链：`moon 0.1.20261126 (ccd306a 2026-11-26)`、`moonc 1.0.0-rc1+3c0520448 (2026-11-26)`、`moonrun 0.1.20261126`、Python 3.10.12、Node v22.21.0、npm 10.9.4、Chrome 159.0.8154.108、`playwright-core@1.65.2`。
 - 主机：WSL2 `Linux 5.15.167.4-microsoft-standard-WSL2 x86_64`，AMD Ryzen 7 8845H（16 核）。移动视口验证尺寸 390×844。

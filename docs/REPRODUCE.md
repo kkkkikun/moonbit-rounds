@@ -4,7 +4,7 @@
 
 以下保留原始基线、候选实验与实施步骤，版本状态以上述正式结果为准。
 
-本仓库只依赖 Mooncakes 公开发布的 `kkkkikun/moonbit-crdt@0.1.0`（见 `moon.mod` 的依赖项），不引用上游源码、本地路径依赖或内部字段。合并逻辑全部由公开 `Session` API 完成，巡记只做领域操作、校验、视图投影与浏览器宿主。
+本仓库只依赖 Mooncakes 公开发布的 `kkkkikun/moonbit-crdt@0.2.0`（见 `moon.mod` 的依赖项），不引用上游源码、本地路径依赖或内部字段。合并逻辑全部由公开 `Session` API 完成，巡记只做领域操作、校验、视图投影与浏览器宿主。
 
 ## 环境
 
@@ -17,12 +17,12 @@
 
 ```sh
 export PATH="$HOME/.moon/bin:$PATH"
-moon add kkkkikun/moonbit-crdt@0.1.0   # 首次解析依赖；已写在 moon.mod
+moon update && moon tree   # 解析 moon.mod 中的 0.2.0 正式包
 moon check
 moon test
 ```
 
-领域测试在根包（`public_api_test.mbt`、`rounds_test.mbt`），只用公开 `kkkkikun/moonbit-crdt` API。正式 `0.2.0` 发布后的升级复验步骤（仅准备、未执行）见 `docs/UPGRADE.md`；候选包实验与正式安装结果严格分开。
+领域和跨版本测试只调用公开 API，输入保留 0.1.0 的历史数据。
 
 ## 构建离线网页
 
@@ -87,11 +87,11 @@ moon check && moon test && bash tools/build_web.sh && bash tools/make_samples.sh
 # node tools/browser_test.cjs --screenshots docs/screenshots
 ```
 
-GitHub Actions 工作流 `.github/workflows/ci.yml` 在只检出本仓库的 Ubuntu runner 上执行同样步骤：安装 MoonBit、Node 22 与 `playwright-core@1.65.2`，`moon check`，从公开 0.1.0 重新生成固定升级样本并校验字节，精确断言 `moon test` 7/7，重建网页包与合成样本并校验字节，检查 Chrome 路径后运行 5 个浏览器场景；本批未推送，远程 Actions 尚未执行，已在本地干净副本按同等步骤复核（`docs/evidence/h09_clean_ci.log`、`h09_browser_test.log`）。
+GitHub Actions 工作流 `.github/workflows/ci.yml` 在只检出本仓库的 Ubuntu runner 上执行同样步骤：安装 MoonBit、Node 22 与 `playwright-core@1.65.2`，`moon check`，从公开 0.1.0 重新生成固定升级样本并校验字节，精确断言 `moon test` 7/7，重建网页包与合成样本并校验字节，检查 Chrome 路径后运行 5 个浏览器场景。
 
 ## 跨版本迁移验证
 
-### 正式发布基线（当前公开 `0.1.0`）
+### 正式发布基线（0.1.0 样本 → 0.2.0 依赖）
 
 ```sh
 # 固定样本来源：从 Mooncakes 真实公开版 0.1.0 生成
@@ -100,7 +100,7 @@ bash tools/make_upgrade_fixtures.sh
 moon check && moon test   # 7/7，含 upgrade_migration_test.mbt
 ```
 
-固定样本与生成脚本见 `samples/upgrade/0.1.0/`、`tools/make_upgrade_fixtures.sh`；生成日志 `docs/evidence/h07_fixture_generation.log`。正式 `0.2.0` 升级验证必须等 `0.2.0` 发布到 Mooncakes、`moon.mod` 实际切换到公开 `0.2.0` 后再执行，目前仍是待办（R04 未勾选）。
+固定样本与生成脚本见 samples/upgrade/0.1.0/ 和 tools/make_upgrade_fixtures.sh，正式验证记录见 [升级验证](UPGRADE.md)。
 
 ### 0.2.0 候选包验证（非正式升级）
 

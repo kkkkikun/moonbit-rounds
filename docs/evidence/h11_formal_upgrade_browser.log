@@ -1,0 +1,26 @@
+2026-12-21T06:27:22.8660640Z [r02] offline editing, restart, storage failure, tab lock
+2026-12-21T06:27:31.1263024Z [r02] ok
+2026-12-21T06:27:31.1273177Z [r03] two isolated browsers, file handover, preview/cancel/confirm, invalid files
+2026-12-21T06:27:38.3338990Z [r03] invalid file: corrupt
+2026-12-21T06:27:38.4388960Z [r03] invalid file: invalid-status
+2026-12-21T06:27:38.5482402Z [r03] invalid file: empty-title
+2026-12-21T06:27:38.8971919Z [r03] ok
+2026-12-21T06:27:38.8973571Z [h01] concurrent record writes, stale tabs, no Web Locks, import/new, retry, restart
+2026-12-21T06:27:38.8976823Z [h01] case 1: two blank tabs sharing one record lock
+2026-12-21T06:27:41.2121055Z [h01] case 2: concurrent blank create without Web Locks
+2026-12-21T06:27:43.6876589Z [h01] case 3: old tab stale write without Web Locks
+2026-12-21T06:27:46.2796591Z [h01] case 4: import and new-round race without Web Locks
+2026-12-21T06:27:48.6130983Z [h01] case 5: storage failure and retry
+2026-12-21T06:27:50.5499622Z [h01] ok
+2026-12-21T06:27:50.5510733Z [h02] extra concurrency and failure regressions
+2026-12-21T06:27:50.5512877Z [h02] case 1: rapid sequential edits in one tab
+2026-12-21T06:27:52.9144873Z [h02] case 2: repeated storage failure then retry
+2026-12-21T06:27:54.9684698Z [h02] case 3: import first then stale new round
+2026-12-21T06:27:57.5257160Z [h02] case 4: lock release and tab recovery
+2026-12-21T06:28:00.6725234Z [h02] ok
+2026-12-21T06:28:00.6729485Z [h06] service worker cache isolation, upgrade and offline old-page reload
+2026-12-21T06:28:00.6732755Z [h06] case 1: activation preserves foreign caches and removes only owned history
+2026-12-21T06:28:01.6534761Z [h06] case 2: reads stay within the app cache
+2026-12-21T06:28:02.6010886Z [h06] case 3: version upgrade and old page offline reload
+2026-12-21T06:28:10.1844538Z [h06] ok
+2026-12-21T06:28:10.1848307Z [ok] browser tests passed (5 scenarios), temp=/tmp/rounds-browser-HTg0RY

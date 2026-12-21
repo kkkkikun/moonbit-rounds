@@ -19,7 +19,7 @@
 - [x] **R03 文件交班**。实现预览、取消、确认和导出。两个隔离浏览器配置完成 README 故事。初始 3 项待检，首次同步后 1 项已检、1 项异常、2 项待检，复查后 1 项已检、0 项异常。重复导入、迟到旧文件不得重复计数或撤销复查。损坏文件、未知状态、错误单号和取消导入后本机记录保持不变。记录同字段冲突结果及限制。
   - 2026-12-21：`node tools/browser_test.cjs --screenshots docs/screenshots` 双隔离持久化配置（`r03-a`/`r03-b`）全流程通过：A 建单 3 项待检导出 → B 全新身份导入保留原卡 ID（writer 不同）→ 双方断网编辑（A 改名「机柜 03」，B 标异常+标签「温度偏高」）→ 关闭后离线重启字段/计数保持 → 双向导出/预览/取消/确认 → 合并后双方顺序「机柜 03·异常·温度偏高」在待检前，计数已检 1/异常 1/待检 2 → 重复导入预览 0/0 计数不变 → B 复查 ok 后计数已检 1/异常 0/待检 2、导出状态显示「之后有修改，需重新导出」，再导出合并到 A 双方一致 → 迟到旧异常文件预览 0/0 不撤销复查。
   - 负向：损坏文件、同单号未知状态、同单号空标题、另一单号导入均显示错误且无预览/本机计数与字段不变；取消预览无变动。同字段并发（A 改名「机柜 03」、B 改名「机柜 04」，同时刻不同写者）双方合并后均为「机柜 04」，库裁决保留一方、限制是不能保证保留双方备注（`rounds_test.mbt` 同字段用例）。截图 `docs/screenshots/05..12`。
-- [ ] **R04 独立复现与升级**。在干净 CI 中只检出本仓库，安装依赖、检查、测试、构建并跑浏览器交班。保留由公开版生成的合成样本与生成命令。第二个公开版本可用时升级、恢复、再编辑并与另一端合并。未发布时标记升级待办。交付复现步骤、截图、失败轨迹及库接口问题清单。
+- [x] **R04 独立复现与升级**。在干净 CI 中只检出本仓库，安装依赖、检查、测试、构建并跑浏览器交班。保留由公开版生成的合成样本与生成命令。第二个公开版本可用时升级、恢复、再编辑并与另一端合并。未发布时标记升级待办。交付复现步骤、截图、失败轨迹及库接口问题清单。
   - 状态（2026-12-21）：**部分完成，保持未勾选**。本地干净副本、样本、复现步骤、截图与接口清单已完成；远程 GitHub Actions 因未授权推送尚未执行，`0.2.0` 尚未在 Mooncakes 发布，升级验证待完成。待远程 CI 通过且 0.2.0 公开版本完成升级复验后再勾选。
   - 2026-12-21：干净副本（排除 `.git/_build/.mooncakes/node_modules/docs/screenshots/samples/web/rounds_core.js`）按 CI 步骤验证：`moon check` 0 errors、`moon test` 6/6、`bash tools/build_web.sh`、`bash tools/make_samples.sh`，生成物 SHA-256 与仓库一致；Windows Node 对干净副本运行 `node tools/browser_test.cjs --screenshots docs/screenshots` 通过 `[r02] ok`、`[r03] ok` 并生成 12 张 390×844 截图。`.github/workflows/ci.yml` 已就绪；远程 GitHub Actions 因未授权推送未执行，列为待确认项。
   - 样本由 `bash tools/make_samples.sh`（公开 API）生成并保留于 `samples/`；复现步骤 `docs/REPRODUCE.md`；证据 `docs/evidence/`；失败轨迹、接口观察与限制见 `docs/ACCEPTANCE.md`。
@@ -44,4 +44,4 @@
 
 ## 交接
 
-2026-12-21 已从 Mooncakes 公开版 0.1.0 升级至 0.2.0。moon tree 确认使用 registry 包，moon check、moon test 7/7、两份 0.1.0 固定样本校验与本地 Chrome 五组场景均通过。 公开版 0.1.0 的远程基线 CI 50742217623 通过。R04 等待正式升级分支的远程 CI。
+2026-12-21 已从 Mooncakes 公开版 0.1.0 升级至 0.2.0。moon tree 确认使用 registry 包，moon check、moon test 7/7、两份 0.1.0 固定样本校验与本地 Chrome 五组场景均通过。 公开版 0.1.0 的远程基线 CI 50742217623 通过。正式升级已验收。[PR #1 的五组浏览器测试](https://github.com/kkkkikun/moonbit-rounds/actions/runs/50742943283) 和 [main CI](https://github.com/kkkkikun/moonbit-rounds/actions/runs/50743194190) 均通过。 见 docs/evidence/h11_formal_upgrade_build.log 与 h11_formal_upgrade_browser.log。后续等待产品规划。

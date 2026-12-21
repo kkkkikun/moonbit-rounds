@@ -1,0 +1,16 @@
+84b8a989ec72fa3f0a0e4335a11d8fce5fb535a6
+kkkkikun/moonbit-rounds@0.1.0 (local /home/kikun/Competition/moonbit-rounds):
+└─ kkkkikun/moonbit-crdt -> kkkkikun/moonbit-crdt@0.2.0
+Finished. moon: no work to do
+Total tests: 7, passed: 7, failed: 0.
+local_record.txt: OK
+snapshot.txt: OK
+Finished. moon: no work to do
+Finished. moon: no work to do
+Artifacts:
+  kkkkikun/moonbit-rounds/cmd/web  js  /home/kikun/Competition/moonbit-rounds/_build/js/debug/build/cmd/web/web.js
+built web/rounds_core.js
+38f63b01f76c75968ad8b190c25d6d7efbeaa88c8fa9d887cb5ade26a645320b  web/rounds_core.js
+ded63e8d4a508455dfe66a90067e088a31bac5fecab33d90014c2e4333aa4368  samples/empty-title.rounds
+0fffee203c6d732b3f51ffac82c5e43720d2b2820023d5bdfff6bab3df100f43  samples/invalid-status.rounds
+4f1887ef356c8b9e2b5e400622077e2a8acc410d9ed42f1a5fad836149c00909  samples/round-initial.rounds

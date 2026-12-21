@@ -2,6 +2,14 @@
 
 2026-12-21 已从 Mooncakes 公开版 0.1.0 升级至 0.2.0。moon tree 确认使用 registry 包，moon check、moon test 7/7、两份 0.1.0 固定样本校验与本地 Chrome 五组场景均通过。
 
+正式升级已验收。[PR #1 的五组浏览器测试](https://github.com/kkkkikun/moonbit-rounds/actions/runs/50742943283) 和 [main CI](https://github.com/kkkkikun/moonbit-rounds/actions/runs/50743194190) 均通过。
+
+- [正式安装、7/7 迁移测试、样本及构建摘要](evidence/h11_formal_upgrade_build.log)
+- [GitHub Actions 浏览器日志节选](evidence/h11_formal_upgrade_browser.log)
+- 在独立检出中运行 moon update、moon tree、moon check、moon test、bash tools/build_web.sh 和 node tools/browser_test.cjs。固定输入仍使用 0.1.0，当前模块从公开 registry 解析 0.2.0。详见 [复现步骤](REPRODUCE.md)。
+
+## 历史验证计划与候选证据
+
 以下保留原始基线、候选实验与实施步骤，版本状态以上述正式结果为准。
 
 
