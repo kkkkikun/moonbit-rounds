@@ -1,4 +1,4 @@
-# 巡记验收记录（G06 / R01–R04 / H01–H07）
+# 巡记验收记录（G06 / R01–R04 / H01–H08）
 
 > **自有下游声明**：`kkkkikun/moonbit-rounds` 由 moonbit-crdt 同一作者维护，是用于验证公开包实际可用性的自有独立下游产品，不计入 B06、C03 或 F05，也不伪装为第三方采用。全部巡检数据均为合成数据。
 
@@ -73,7 +73,7 @@
 - 2026-12-21 已完成 **0.2.0 候选包** 的公开 API 迁移验证（见 H05）：临时 workspace 中下游以候选 `0.2.0` 构建通过、6/6 测试、4 浏览器场景通过，并以公开 `0.1.0` 生成的本机记录与快照验证恢复、再编辑与双端合并。该结果明确标记为候选包实验，不替代正式发布后的 registry 升级复验。H07 已将临时实验固化为固定 `0.1.0` 样本、`upgrade_migration_test.mbt` 与 `tools/candidate_upgrade_check.sh`，当前正式升级仍待办，细节见 `docs/UPGRADE.md`。
 - 当前 `0.1.0` 公开 API 满足文件快照交班需求；未使用私有字段或本地路径。
 
-## H01–H07 整改记录
+## H01–H08 整改记录
 
 - **H01 多标签页存储竞争修复**：失败复现提交 `379b26e`（`docs/evidence/h01_before_fix.log`：`concurrent blank create must not overwrite stored doc`）；修复提交 `b9c870e`：锁改为与单一 `current` 存储范围一致的记录范围 Web Lock `rounds-record-current`（空白标签页也参与），IndexedDB 写入携带递增 `revision` 并在同一事务比较旧版本，冲突标签页拒绝覆盖并转为只读/提示刷新，Service Worker 缓存升到 `v2`。`node tools/browser_test.cjs --only h01` 覆盖空白页并发新建、旧标签页过期写入、无 Web Locks、导入与新建并发、存储失败重试、重启恢复共 5 项全部通过（`docs/evidence/h01_after_fix.log`），原有 r02/r03 断言未弱化。
 - **H02 异常与并发回归**：新增 h02 四场景——单标签页快速连续编辑串行落盘、`?failstorage=2` 连续失败后重试、先导入后过期空白标签新建被拒、持锁标签关闭后其他标签刷新恢复写入；全部通过（`docs/evidence/h02.log`）。
@@ -82,6 +82,7 @@
 - **H05 0.2.0 候选公开 API 迁移验证与发布准备**：上游 0.2.0 候选包（SHA-256 `9da5c51d…`）通过空目录安装烟测与 `moon publish --dry-run`（未发布，见上游 `docs/H05_*.log`）。临时 workspace `moon tree` 确认下游解析到 `kkkkikun/moonbit-crdt@0.2.0`（本地候选）：`moon check`、`moon test` 6/6、候选 `web/rounds_core.js`（SHA-256 `38f63b01…`）、三份样本哈希与 4 个浏览器场景通过；公开 `0.1.0` 生成的本机记录（writer alpha、doc round-demo、clock 4）与 `0.1.0` 快照在 0.2.0 候选上完成恢复→标记异常/加标签→再保存恢复（clock 6）→新增 `alpha@7`→另一设备 beta 从旧快照启动并合并，具体字段（机柜 03/issue/温度偏高、备用电源 ok、新增项）与快照收敛；临时迁移测试 7/7。原始日志 `docs/evidence/h05_0.2.0_candidate_{build,browser,migration}.log`。`moon add kkkkikun/moonbit-crdt@0.2.0` 仍失败，仓库依赖保持公开 `0.1.0`，R04 不勾选。
 - **H06 Service Worker 缓存隔离**：失败复现 `154a4e8`（`docs/evidence/h06_before_fix.log`：激活删除所有非当前版本缓存，其他应用缓存丢失）；修复后 `web/sw.js` 只清理 `^moonbit-rounds-v[0-9]+$` 的自有历史缓存，读取/写入/导航回退仅使用当前版本缓存，缓存名升级 `moonbit-rounds-v3`。`h06` 三场景通过：清理隔离、其他缓存读取陷阱隔离、v2→当前版本升级与旧页面离线重载；全量浏览器 5 场景通过（`docs/evidence/h06_after_fix.log`、`h06_full_suite.log`）。
 - **H07 跨版本迁移验证固化**：`samples/upgrade/0.1.0/{local_record,snapshot}.txt` 由 `tools/make_upgrade_fixtures.sh` 从 Mooncakes 真实公开 `kkkkikun/moonbit-crdt@0.1.0` 生成，SHA-256 记录于 `SHA256SUMS`、`docs/evidence/h07_fixture_generation.log`。长期测试源码 `upgrade_migration_test.mbt` 仅用公开 API，覆盖 0.1.0 恢复、继续编辑（clock 5/6）、保存/重启后连续 `alpha@7`/`alpha@8`、第二设备 beta 从旧快照启动 `beta@5` 并编辑备用电源、双向合并后快照一致与 6 张卡具体业务字段、合并重启后 `alpha@9`；当前公开 `0.1.0` 基线 `moon test` 7/7。`tools/candidate_upgrade_check.sh` 针对上游 0.2.0 候选包（`9da5c51d…`）临时 workspace 校验固定样本、解析本地候选 `0.2.0`、下游 `moon check`/`moon test` 7/7（另上游依赖 101/101）与 JS 构建 `38f63b01…` 通过，日志 `docs/evidence/h07_candidate_migration.log`；脚本首尾明确标注 `CANDIDATE VALIDATION ONLY (NOT A PUBLISHED UPGRADE)`。正式 0.2.0 发布与升级仍为待办，`moon.mod` 保持公开 `0.1.0`，R04 仍不勾选；候选/正式区分说明见 `docs/UPGRADE.md`。
+- **H08 发布基线同步**：上游完成 PR #44/#45/本地分支提交关系核对、安全合并顺序记录、公开版本/测试数文档统一与完整树候选包重建（上游证据 `docs/H08_RELEASE_BASELINE.log`）。本仓库对重建后的上游 0.2.0 候选包再次运行 `tools/candidate_upgrade_check.sh`：固定样本校验通过、`moon tree` 解析本地候选 `0.2.0`、下游 7/7（含 H07 迁移用例）与上游依赖 101/101、候选 JS 构建 SHA-256 `38f63b01…` 一致，日志 `docs/evidence/h08_candidate_migration.log`；仍明确标注候选验证，非正式发布版升级，`moon.mod` 保持公开 `0.1.0`，R04 不勾选。
 
 ## 库接口问题与升级缺口
 

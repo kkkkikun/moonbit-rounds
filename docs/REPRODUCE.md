@@ -106,6 +106,6 @@ bash tools/candidate_upgrade_check.sh ../moonbit-crdt/dist/moonbit-crdt-0.2.0-ca
 RUN_BROWSER=1 bash tools/candidate_upgrade_check.sh ../moonbit-crdt/dist/moonbit-crdt-0.2.0-candidate.tar.gz
 ```
 
-脚本在临时 workspace 中将仓库副本与候选 `0.2.0` 并列，`moon tree` 断言解析到本地候选 `0.2.0`；执行固定样本校验、`moon check`、`moon test`（下游 7/7，含 `upgrade_migration_test.mbt`；上游依赖 101/101）与候选 JS 构建，并明确打印 `CANDIDATE VALIDATION ONLY` / `NOT A PUBLISHED UPGRADE`。实测日志见 `docs/evidence/h07_candidate_migration.log`，覆盖对照与状态区分见 `docs/UPGRADE.md`。
+脚本在临时 workspace 中将仓库副本与候选 `0.2.0` 并列，`moon tree` 断言解析到本地候选 `0.2.0`；执行固定样本校验、`moon check`、`moon test`（下游 7/7，含 `upgrade_migration_test.mbt`；上游依赖 101/101）与候选 JS 构建，并明确打印 `CANDIDATE VALIDATION ONLY` / `NOT A PUBLISHED UPGRADE`。实测日志见 `docs/evidence/h07_candidate_migration.log` 与 H08 重建候选包复验 `docs/evidence/h08_candidate_migration.log`，覆盖对照与状态区分见 `docs/UPGRADE.md`。
 
 未发布版本的原始错误与候选包记录另见 `docs/ACCEPTANCE.md`；候选验证不得描述为正式发布版升级完成。

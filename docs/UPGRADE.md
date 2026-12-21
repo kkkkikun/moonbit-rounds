@@ -28,6 +28,8 @@ bash tools/candidate_upgrade_check.sh /path/to/moonbit-crdt-0.2.0-candidate.tar.
 
 2026-12-21 对候选包 SHA-256 `9da5c51dc8ea5bd8e50f875f587f076c23427334c8b8f2022e0f8b252d6e8a7a` 的实测：下游 7/7、上游依赖 101/101、`web/rounds_core.js` `38f63b01f76c75968ad8b190c25d6d7efbeaa88c8fa9d887cb5ade26a645320b`，日志 `docs/evidence/h07_candidate_migration.log`。
 
+2026-12-21 H08 上游统一发布基线并按完整树重建候选包（SHA-256 `3b148afcd42d386e5b9beb2e5afab52727edc2af4f811e8112af5aab8ab117b3`，308 个仓库文件清单一致）后，使用同一脚本复验通过：下游 7/7、上游依赖 101/101、候选 JS 构建哈希同上，日志 `docs/evidence/h08_candidate_migration.log`。这仍是候选验证，不改变“0.2.0 未发布、正式升级待办”的状态。
+
 ## 覆盖对照
 
 | 要求 | 固定输入/断言 |
