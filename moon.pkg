@@ -1,0 +1,7 @@
+import {
+  "kkkkikun/moonbit-crdt",
+}
+
+// Root package: 巡记 domain operations and view projection on top of the
+// published kkkkikun/moonbit-crdt package.  The browser host owns IndexedDB,
+// files and offline caching.
