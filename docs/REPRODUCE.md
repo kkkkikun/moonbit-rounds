@@ -1,5 +1,9 @@
 # 复现步骤
 
+2026-12-21 已从 Mooncakes 公开版 0.1.0 升级至 0.2.0。moon tree 确认使用 registry 包，moon check、moon test 7/7、两份 0.1.0 固定样本校验与本地 Chrome 五组场景均通过。
+
+以下保留原始基线、候选实验与实施步骤，版本状态以上述正式结果为准。
+
 本仓库只依赖 Mooncakes 公开发布的 `kkkkikun/moonbit-crdt@0.1.0`（见 `moon.mod` 的依赖项），不引用上游源码、本地路径依赖或内部字段。合并逻辑全部由公开 `Session` API 完成，巡记只做领域操作、校验、视图投影与浏览器宿主。
 
 ## 环境

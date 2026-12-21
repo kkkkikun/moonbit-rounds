@@ -1,6 +1,9 @@
 # 跨版本迁移验证（候选与正式分开记录）
 
-当前状态（2026-12-21）：**正式 0.2.0 升级未完成**。`moon.mod` 仍依赖公开版本 `kkkkikun/moonbit-crdt@0.1.0`，`0.2.0` 仅在本地候选包上验证，未发布到 Mooncakes，R04 保持未勾选。H11 已准备正式升级复验清单（见 §正式 0.2.0 升级复验清单），**仅准备、未执行**；当前基线复核日志 `docs/evidence/h11_baseline_checks.log`（`moon check`、`moon test` 7/7、固定 0.1.0 样本 `OK`）。
+2026-12-21 已从 Mooncakes 公开版 0.1.0 升级至 0.2.0。moon tree 确认使用 registry 包，moon check、moon test 7/7、两份 0.1.0 固定样本校验与本地 Chrome 五组场景均通过。
+
+以下保留原始基线、候选实验与实施步骤，版本状态以上述正式结果为准。
+
 
 ## 正式发布验证（FORMAL）
 
