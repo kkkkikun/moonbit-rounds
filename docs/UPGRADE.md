@@ -32,6 +32,8 @@ bash tools/candidate_upgrade_check.sh /path/to/moonbit-crdt-0.2.0-candidate.tar.
 
 2026-12-21 H09 上游提交 CI 准备后的最终候选包（SHA-256 `17f28abcccc5a8ce1422cfed462d74bdbbb6a54de3b4b9c77852ab0f5417178c`，310 个仓库文件清单一致）再次用同一脚本复验通过：下游 7/7、上游依赖 101/101、候选 JS 构建哈希同上，日志 `docs/evidence/h09_final_candidate_migration.log`。仍为候选验证，0.2.0 未发布，正式升级待办。
 
+2026-12-21 H10 上游固定提交可复现打包（提交 `7e88e930b78f6871428be0b50f32dad2a8755eed`，311 文件，SHA-256 `b5ac6d03862d95a1a06ec2653f8f4ef69c027595a4125efa0050bb9514895658`，先由负向回归证明未跟踪文件与工作区修改不入包、两个干净克隆字节一致）后，使用同一脚本复验通过：下游 7/7、上游依赖 101/101、候选 JS 构建哈希同上，日志 `docs/evidence/h10_candidate_migration.log`。仍为候选验证，0.2.0 未发布，正式升级待办。
+
 ## 覆盖对照
 
 | 要求 | 固定输入/断言 |

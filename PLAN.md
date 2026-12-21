@@ -25,7 +25,7 @@
   - 样本由 `bash tools/make_samples.sh`（公开 API）生成并保留于 `samples/`；复现步骤 `docs/REPRODUCE.md`；证据 `docs/evidence/`；失败轨迹、接口观察与限制见 `docs/ACCEPTANCE.md`。
   - 升级：`moon add kkkkikun/moonbit-crdt@0.2.0` 返回 `Module \`kkkkikun/moonbit-crdt\` has no version 0.2.0`，按约定标记**升级待办**（待 0.2.0 发布后：升级→恢复→再编辑→与另一端合并复验）。
 
-## 独立评审整改（H01–H09）
+## 独立评审整改（H01–H11）
 
 - [x] **H01 修复多标签页存储竞争**。锁范围必须与单一 `current` 记录存储范围一致；覆盖空白页并发新建、旧标签页过期写入、无 Web Locks、导入与新建并发、失败重试、浏览器重启恢复。
   - 失败复现（`379b26e`）：`node tools/browser_test.cjs --only h01` 在修复前失败于 `concurrent blank create must not overwrite stored doc`，原始输出 `docs/evidence/h01_before_fix.log`。
@@ -39,6 +39,7 @@
 - [x] **H07 固化跨版本迁移验证**。固定 `0.1.0` 公开版生成的本机记录与快照为 `samples/upgrade/0.1.0/{local_record,snapshot}.txt`（`tools/make_upgrade_fixtures.sh` 从 Mooncakes `@0.1.0` 生成，`SHA256SUMS` 校验，日志 `docs/evidence/h07_fixture_generation.log`）。长期测试源码 `upgrade_migration_test.mbt` 内嵌固定字节，仅用公开 API 覆盖：0.1.0 恢复→编辑（clock 5/6）→保存重启→`alpha@7`→保存重启→`alpha@8`；第二设备 beta 从旧快照启动→`beta@5` 并改备用电源正常；双向合并后快照一致且 6 张卡具体字段（机柜 03/issue/温度偏高、备用电源 ok、新增项/二次重启项/乙补充项）；合并后重启继续 `alpha@9`。当前公开依赖 0.1.0 基线 `moon test` 7/7。候选复现脚本 `tools/candidate_upgrade_check.sh` 对上游 0.2.0 候选包（`9da5c51d…`）临时 workspace 解析本地 `0.2.0`、下游 7/7 + 上游 101/101、候选 JS 构建 `38f63b01…` 通过，日志 `docs/evidence/h07_candidate_migration.log`；脚本首尾明确 `CANDIDATE VALIDATION ONLY (NOT A PUBLISHED UPGRADE)`。正式 0.2.0 发布与升级仍待办，R04 不勾选；区分说明见 `docs/UPGRADE.md`。
 - [x] **H08 发布基线同步**。上游统一 0.2.0 发布基线：核对 PR #44/#45/本地提交关系与安全合并顺序，修正 README/QUICKSTART/TRIAL 的公开版本表述与 UPGRADE 测试数，候选包改为按完整树重建（含 LICENSE/NOTICE、sdk、ecosystem；最终候选包 SHA-256 `3b148afc…`，完整树 308 文件清单一致，上游证据 `docs/H08_RELEASE_BASELINE.log`）。本仓库用 `tools/candidate_upgrade_check.sh` 针对重建后的上游候选包复验：`moon tree` 仍解析本地候选 `0.2.0`，下游 7/7（含 H07 固定样本迁移）与上游 101/101 通过，候选 JS 构建 `38f63b01…` 一致；日志 `docs/evidence/h08_candidate_migration.log`。仍为候选验证（首尾明确非发布升级），正式 0.2.0 仍未发布，`moon.mod` 保持公开 `0.1.0`，R04 不勾选。
 - [x] **H09 远程 CI 准备**。`.github/workflows/ci.yml` 显式 `actions/setup-node@v4` Node 22、打印 moon/node/npm/python 版本、安装 `playwright-core@1.65.2`、精确断言 7 测试通过、从公开 `0.1.0` 再生固定升级样本并校验 `SHA256SUMS` 与差异、校验合成样本字节、明确检查 `CHROME_PATH` 后运行 5 场景浏览器交班并上传截图；无构建产物被提交改变。干净副本按同等步骤复核：`moon check` 0 warnings/errors、`moon test` 7/7、固定样本与三份合成样本及 `web/rounds_core.js` 重建前后哈希逐字节一致、Windows Node v22 + Chrome 运行 `[r02]/[r03]/[h01]/[h02]/[h06]` 5 场景通过；日志 `docs/evidence/h09_clean_ci.log`、`h09_browser_test.log`，哈希汇总 `checks_summary.txt`、`artifacts.sha256`。上游 H09 最终候选包（SHA-256 `17f28abc…`）再次用 `tools/candidate_upgrade_check.sh` 复验通过（下游 7/7 + 上游 101/101，日志 `docs/evidence/h09_final_candidate_migration.log`），仍标注候选验证。远程 GitHub Actions 因未获推送授权尚未实际执行，列为待负责人确认项；R04 仍不勾选。
+- [x] **H10 固定提交可复现候选包复验**。上游 `tools/make_candidate.sh` 改为要求显式 `--commit`，仅从固定 Git 提交打包（固定元数据/顺序/清单，负向回归证明误入文件 `review-untracked.txt` 与未提交工作区修改不入包，两个干净克隆 SHA-256 一致；提交 `7e88e93`，311 文件，SHA-256 `b5ac6d03862d95a1a06ec2653f8f4ef69c027595a4125efa0050bb9514895658`）。本仓库用 `tools/candidate_upgrade_check.sh` 对该 H10 候选包复验：固定 0.1.0 样本校验通过、`moon tree` 解析本地候选 `0.2.0`、下游 7/7（含跨版本迁移）与上游 101/101、候选 JS 构建 `38f63b01…` 一致；日志 `docs/evidence/h10_candidate_migration.log`。仍为候选验证（非正式发布升级），仓库 `moon.mod` 保持公开 `0.1.0`，R04 不勾选。
 
 ## 交接
 
