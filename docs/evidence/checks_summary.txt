@@ -1,9 +1,11 @@
 # moon test
 Total tests: 6, passed: 6, failed: 0.
 # moon check
-Finished. moon: ran 3 tasks, now up to date (97 warnings, 0 errors)
-# clean copy check/test/build/samples
-check: Finished. moon: ran 4 tasks, now up to date (97 warnings, 0 errors)
+Finished. moon: no work to do (0 warnings, 0 errors)
+# clean copy check/test/build/samples (H04)
+check: Finished. moon: ran 4 tasks, now up to date (0 warnings, 0 errors)
 test: Total tests: 6, passed: 6, failed: 0.
 build: built web/rounds_core.js
 samples: generated samples/*.rounds
+artifacts: web/rounds_core.js + samples/*.rounds SHA-256 unchanged after rebuild
+browser: [ok] browser tests passed (4 scenarios: r02, r03, h01, h02)

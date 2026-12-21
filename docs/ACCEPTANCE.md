@@ -54,7 +54,7 @@
   # Windows Git Bash，指向干净副本：
   node tools/browser_test.cjs --screenshots docs/screenshots
   ```
-  结果：`moon check` 0 errors、0 warnings（H03 已消除此前 97 条 `test_unqualified_package` 警告）、`moon test` 6/6；`web/rounds_core.js` 与三份样本重新生成后的 SHA-256 与仓库提交版本逐字节一致；浏览器 `[r02] ok`、`[r03] ok`（含损坏/未知状态/空标题拒绝），共 2 个场景通过并重新生成 12 张截图。原始日志见 `docs/evidence/checks_summary.txt`、`docs/evidence/browser_test.log`、`docs/evidence/artifacts.sha256`。
+  结果：`moon check` 0 errors、0 warnings（H03 已消除此前 97 条 `test_unqualified_package` 警告）、`moon test` 6/6；`web/rounds_core.js` 与三份样本重新生成后的 SHA-256 与仓库提交版本逐字节一致；浏览器 `[r02] ok`、`[r03] ok`（含损坏/未知状态/空标题拒绝）、`[h01] ok`、`[h02] ok`，共 4 个场景通过并重新生成 12 张截图。原始日志见 `docs/evidence/h04_clean_build.log`、`docs/evidence/h04_browser_test.log`、`docs/evidence/checks_summary.txt`、`docs/evidence/artifacts.sha256`。
 - **CI 状态**：`.github/workflows/ci.yml` 已写入只检出本仓库、安装 MoonBit/Node/playwright-core、检查、测试、构建、生成样本、运行浏览器交班的步骤；由于本批禁止推送/公开发布，**GitHub Actions 远程运行尚未执行**，以本地干净副本按同等步骤验证代替，列为待推送后确认项（`docs/evidence/upgrade_check.log` 为升级错误原文）。
 
 ### 合成样本

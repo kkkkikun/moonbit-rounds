@@ -1,0 +1,32 @@
+=== clean tree ===
+/tmp/moonbit-rounds-h04-clean
+=== artifact hashes before rebuild ===
+cafd81b2df3921ae59bd774d745855ae937ae483fce811614349694abc9935c7  web/rounds_core.js
+ded63e8d4a508455dfe66a90067e088a31bac5fecab33d90014c2e4333aa4368  samples/empty-title.rounds
+0fffee203c6d732b3f51ffac82c5e43720d2b2820023d5bdfff6bab3df100f43  samples/invalid-status.rounds
+4f1887ef356c8b9e2b5e400622077e2a8acc410d9ed42f1a5fad836149c00909  samples/round-initial.rounds
+=== moon version ===
+moon 0.1.20261126 (ccd306a 2026-11-26) ~/.moon/bin/moon
+moonc v1.0.0-rc1+3c0520448 (2026-11-26) ~/.moon/bin/moonc
+moonrun 0.1.20261126 (ccd306a 2026-11-26) ~/.moon/bin/moonrun
+=== moon check ===
+Using cached kkkkikun/moonbit-crdt@0.1.0
+Finished. moon: ran 4 tasks, now up to date
+=== moon test ===
+Total tests: 6, passed: 6, failed: 0.
+Total tests: 6, passed: 6, failed: 0.
+=== build web ===
+Finished. moon: no work to do
+Finished. moon: ran 4 tasks, now up to date
+Artifacts:
+  kkkkikun/moonbit-rounds/cmd/web  js  /tmp/moonbit-rounds-h04-clean/_build/js/debug/build/cmd/web/web.js
+built web/rounds_core.js
+=== make samples ===
+generated samples/*.rounds
+=== artifact hashes after rebuild ===
+cafd81b2df3921ae59bd774d745855ae937ae483fce811614349694abc9935c7  web/rounds_core.js
+ded63e8d4a508455dfe66a90067e088a31bac5fecab33d90014c2e4333aa4368  samples/empty-title.rounds
+0fffee203c6d732b3f51ffac82c5e43720d2b2820023d5bdfff6bab3df100f43  samples/invalid-status.rounds
+4f1887ef356c8b9e2b5e400622077e2a8acc410d9ed42f1a5fad836149c00909  samples/round-initial.rounds
+=== artifacts unchanged ===
+=== DOWNSTREAM CLEAN BUILD OK ===

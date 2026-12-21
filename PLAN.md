@@ -33,6 +33,7 @@
   - 验证：`node tools/browser_test.cjs --only h01` 5 个子场景通过（空白并发新建、无锁并发新建、旧标签页过期写入、导入与新建竞争、存储失败重试及重启恢复），日志 `docs/evidence/h01_after_fix.log`；原有 r02/r03 断言未弱化并全部通过。
 - [x] **H02 持续补充异常与并发回归测试**。新增 `h02` 场景：单标签页连续快速编辑串行落盘；`?failstorage=2` 连续失败后第三次重试及重启恢复；导入先提交后过期空白标签新建被拒；持锁标签关闭后另一标签刷新恢复写入。`node tools/browser_test.cjs --only h02` 全过，日志 `docs/evidence/h02.log`。
 - [x] **H03 治理检查警告与修正验收状态**。`moon check` 的 97 条 `test_unqualified_package` 警告全部来自 `rounds_test.mbt` 未 Qualified 引用本包函数；改为 `@moonbit-rounds.*` 后 `moon check` 0 warnings、0 errors，`moon test` 6/6。PLAN 的 R04 改为部分完成（未勾选），补齐远程 CI 与 0.2.0 升级缺口；修正交接记录与验收文档状态。
+- [x] **H04 干净构建与 CI 复核**。本仓库 `git archive HEAD` 至 `/tmp/moonbit-rounds-h04-clean` 后按 CI 步骤复核：`moon check` 0 warnings/0 errors、`moon test` 6/6、`bash tools/build_web.sh`、`bash tools/make_samples.sh`，重建前后 `web/rounds_core.js` 与 `samples/*.rounds` SHA-256 逐字节一致；Windows Node 对干净副本运行浏览器测试并截图，`[r02] ok`、`[r03] ok`、`[h01] ok`、`[h02] ok` 共 4 场景通过。原始日志 `docs/evidence/h04_clean_build.log`、`docs/evidence/h04_browser_test.log`。远程 GitHub Actions 仍因未授权推送未运行。
 
 ## 交接
 
