@@ -1,4 +1,4 @@
-const CACHE_NAME = "moonbit-rounds-v3";
+const CACHE_NAME = "moonbit-rounds-v4";
 const INDEX_URL = new URL("./index.html", self.location).href;
 const ASSETS = [
   "./",
