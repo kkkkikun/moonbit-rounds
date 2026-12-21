@@ -1,0 +1,6 @@
+[h01] concurrent record writes, stale tabs, no Web Locks, import/new, retry, restart
+[h01] case 1: two blank tabs sharing one record lock
+[fail] browser test: Error: assertion failed: concurrent blank create must not overwrite stored doc
+    at assert (\\wsl.localhost\Ubuntu-22.04\home\kikun\Competition\moonbit-rounds\tools\browser_test.cjs:37:11)
+    at testH01 (\\wsl.localhost\Ubuntu-22.04\home\kikun\Competition\moonbit-rounds\tools\browser_test.cjs:725:3)
+    at async main (\\wsl.localhost\Ubuntu-22.04\home\kikun\Competition\moonbit-rounds\tools\browser_test.cjs:865:43)

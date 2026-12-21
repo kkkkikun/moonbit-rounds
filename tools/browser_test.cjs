@@ -93,6 +93,12 @@ async function launchProfile(profileDir, url, options) {
     acceptDownloads: true,
     args: ["--no-first-run", "--disable-features=Translate"],
   });
+  if (opts.noWebLocks) {
+    await context.addInitScript(() => {
+      try { Object.defineProperty(Navigator.prototype, "locks", { get: () => undefined, configurable: true }); } catch (e) {}
+      try { Object.defineProperty(navigator, "locks", { value: undefined, configurable: true }); } catch (e) {}
+    });
+  }
   const page = context.pages()[0] || (await context.newPage());
   if (opts.offline) await context.setOffline(true);
   await page.goto(url, { waitUntil: "domcontentloaded" });
@@ -251,6 +257,47 @@ async function cancelModal(page) {
 
 async function upload(page, filePath) {
   await page.setInputFiles("#import-file", filePath);
+}
+
+async function storedSummary(page) {
+  return await page.evaluate(() => new Promise((resolve, reject) => {
+    const request = indexedDB.open("moonbit-rounds", 1);
+    request.onerror = () => reject(request.error || new Error("open failed"));
+    request.onsuccess = () => {
+      const db = request.result;
+      let tx;
+      try {
+        tx = db.transaction("state", "readonly");
+      } catch (error) {
+        reject(error);
+        return;
+      }
+      const get = tx.objectStore("state").get("current");
+      get.onerror = () => reject(get.error);
+      get.onsuccess = () => {
+        const stored = get.result;
+        if (!stored || typeof stored.record !== "string" || stored.record === "") {
+          resolve(null);
+          return;
+        }
+        const viewText = globalThis.MoonRounds.view(stored.record, "all");
+        const lines = viewText.split("\n").filter((line) => line !== "");
+        const head = lines[0].split("\t");
+        resolve({ doc: head[1], writer: head[7], text: viewText });
+      };
+    };
+  }));
+}
+
+async function waitConflictOrReadonly(page) {
+  await page.waitForFunction(() => {
+    const banner = document.querySelector("#readonly-banner");
+    const message = document.querySelector("#message");
+    const status = document.querySelector("#save-status");
+    return (banner && !banner.hidden) ||
+      (message && !message.hidden && message.dataset.kind === "error") ||
+      (status && status.dataset.state === "failed");
+  }, null, { timeout: 8000 });
 }
 
 async function closeContext(context) {
@@ -651,6 +698,152 @@ async function testR03(base, tmpDir) {
   console.log("[r03] ok");
 }
 
+async function testH01(base, tmpDir) {
+  console.log("[h01] concurrent record writes, stale tabs, no Web Locks, import/new, retry, restart");
+
+  // 1. Two blank tabs in the same fresh profile: only the holder of the record
+  // scope lock may write; both tabs cannot create different records.
+  console.log("[h01] case 1: two blank tabs sharing one record lock");
+  const profile1 = path.join(tmpDir, "h01-blank-lock");
+  let { context: ctx1, page: pageA } = await launchProfile(profile1, base);
+  await ensureServiceWorker(pageA);
+  const pageB = await ctx1.newPage();
+  await pageB.goto(base, { waitUntil: "domcontentloaded" });
+  await waitReady(pageB);
+  await createRound(pageA);
+  const docA = await docOf(pageA);
+  if (await pageB.locator("#new-round-btn").isEnabled()) {
+    await pageB.click("#new-round-btn");
+    await pageB.waitForFunction(() => {
+      const banner = document.querySelector("#readonly-banner");
+      const status = document.querySelector("#save-status");
+      return (banner && !banner.hidden) ||
+        (status && (status.dataset.state === "saved" || status.dataset.state === "failed"));
+    }, null, { timeout: 8000 });
+  }
+  let stored = await storedSummary(pageA);
+  assert(stored && stored.doc === docA, "concurrent blank create must not overwrite stored doc");
+  assert(await pageB.locator("#new-round-btn").isDisabled(), "second blank tab cannot keep writing after A create");
+  await closeContext(ctx1);
+  ({ context: ctx1, page: pageA } = await launchProfile(profile1, base));
+  await waitReady(pageA);
+  await pageA.click("#continue-btn");
+  await waitList(pageA);
+  await waitRowsEnabled(pageA);
+  assertEqual(await docOf(pageA), docA, "restart keeps concurrent blank tab A doc");
+  assertEqual(await pageA.locator("#item-list .item").count(), 3, "restart keeps 3 items");
+  await closeContext(ctx1);
+
+  // 2. Without Web Locks, two blank tabs both start writable. The second create
+  // must fail as stale instead of overwriting the first stored record.
+  console.log("[h01] case 2: concurrent blank create without Web Locks");
+  const profile2 = path.join(tmpDir, "h01-blank-nolocks");
+  let { context: ctx2, page: noLockA } = await launchProfile(profile2, base, { noWebLocks: true });
+  assert(await noLockA.evaluate(() => navigator.locks === undefined), "noWebLocks init script active");
+  const noLockB = await ctx2.newPage();
+  await noLockB.goto(base, { waitUntil: "domcontentloaded" });
+  await waitReady(noLockB);
+  assert(await noLockB.evaluate(() => navigator.locks === undefined), "noWebLocks applies to second tab");
+  await createRound(noLockA);
+  const doc2 = await docOf(noLockA);
+  await noLockB.click("#new-round-btn");
+  await waitConflictOrReadonly(noLockB);
+  stored = await storedSummary(noLockA);
+  assert(stored && stored.doc === doc2, "stale concurrent create does not overwrite stored doc");
+  await closeContext(ctx2);
+  ({ context: ctx2, page: noLockA } = await launchProfile(profile2, base));
+  await waitReady(noLockA);
+  await noLockA.click("#continue-btn");
+  await waitList(noLockA);
+  await waitRowsEnabled(noLockA);
+  assertEqual(await docOf(noLockA), doc2, "restart after stale create keeps first doc");
+  await closeContext(ctx2);
+
+  // 3. Old tab stale write: B loaded revision 1, A saves revision 2, then B
+  // tries to edit. B must not overwrite A; after restart A's edit remains.
+  console.log("[h01] case 3: old tab stale write without Web Locks");
+  const profile3 = path.join(tmpDir, "h01-stale-nolocks");
+  let { context: ctx3, page: staleA } = await launchProfile(profile3, base, { noWebLocks: true });
+  await createRound(staleA);
+  const doc3 = await docOf(staleA);
+  const writer3 = await writerOf(staleA);
+  const rack3 = writer3 + "@2";
+  const staleB = await ctx3.newPage();
+  await staleB.goto(base, { waitUntil: "domcontentloaded" });
+  await waitReady(staleB);
+  await staleB.click("#continue-btn");
+  await waitList(staleB);
+  await waitRowsEnabled(staleB);
+  await renameItem(staleA, rack3, "机柜 03");
+  const staleRow = row(staleB, rack3);
+  await staleRow.locator(".btn-rename").click();
+  await staleRow.locator(".rename-input").fill("机柜 04");
+  await staleRow.locator(".btn-rename-save").click();
+  await waitConflictOrReadonly(staleB);
+  stored = await storedSummary(staleA);
+  assert(stored && stored.doc === doc3, "stale tab keeps stored document id");
+  assert(stored.text.includes("机柜 03"), "stale tab did not overwrite newer title");
+  assert(!stored.text.includes("机柜 04"), "stale title absent from storage");
+  await closeContext(ctx3);
+  ({ context: ctx3, page: staleA } = await launchProfile(profile3, base));
+  await waitReady(staleA);
+  await staleA.click("#continue-btn");
+  await waitList(staleA);
+  await waitRowsEnabled(staleA);
+  await assertRowState(staleA, rack3, { title: "机柜 03", badge: "○ 待检" });
+  await closeContext(ctx3);
+
+  // 4. Import in A and new-round in B from two blank tabs without Web Locks:
+  // whichever commits second must fail instead of replacing the other record.
+  console.log("[h01] case 4: import and new-round race without Web Locks");
+  const profile4 = path.join(tmpDir, "h01-import-new");
+  const initialSample = path.join(SAMPLES_DIR, "round-initial.rounds");
+  assert(fs.existsSync(initialSample), "sample missing: round-initial.rounds");
+  let { context: ctx4, page: raceA } = await launchProfile(profile4, base, { noWebLocks: true });
+  const raceB = await ctx4.newPage();
+  await raceB.goto(base, { waitUntil: "domcontentloaded" });
+  await waitReady(raceB);
+  await upload(raceA, initialSample);
+  await waitModal(raceA);
+  await createRound(raceB);
+  const docB = await docOf(raceB);
+  await confirmModal(raceA);
+  await waitConflictOrReadonly(raceA);
+  stored = await storedSummary(raceA);
+  assert(stored && stored.doc === docB, "stale import does not overwrite concurrent new round");
+  await closeContext(ctx4);
+  ({ context: ctx4, page: raceA } = await launchProfile(profile4, base));
+  await waitReady(raceA);
+  await raceA.click("#continue-btn");
+  await waitList(raceA);
+  await waitRowsEnabled(raceA);
+  assertEqual(await docOf(raceA), docB, "restart keeps concurrent new round document");
+  await closeContext(ctx4);
+
+  // 5. Simulated storage failure still leaves the retry path usable and the
+  // record survives a browser restart only after a successful retry.
+  console.log("[h01] case 5: storage failure and retry");
+  const profile5 = path.join(tmpDir, "h01-retry");
+  let { context: ctx5, page: retryPage } = await launchProfile(profile5, base + "?failstorage=1");
+  await createRoundExpectFailure(retryPage);
+  assert((await storedSummary(retryPage)) === null, "failed write leaves no stored record");
+  await retryPage.click("#retry-save");
+  await waitSaved(retryPage);
+  const retryDoc = await docOf(retryPage);
+  await closeContext(ctx5);
+  ({ context: ctx5, page: retryPage } = await launchProfile(profile5, base));
+  await waitReady(retryPage);
+  await retryPage.click("#continue-btn");
+  await waitList(retryPage);
+  await waitRowsEnabled(retryPage);
+  assertEqual(await docOf(retryPage), retryDoc, "retry persisted doc after restart");
+  assertEqual(await retryPage.locator("#item-list .item").count(), 3, "retry persisted 3 items after restart");
+  await closeContext(ctx5);
+
+  testsRun += 1;
+  console.log("[h01] ok");
+}
+
 async function main() {
   const args = process.argv.slice(2);
   let only = "all";
@@ -669,6 +862,7 @@ async function main() {
   try {
     if (only === "all" || only === "r02") await testR02(base, tmpDir);
     if (only === "all" || only === "r03") await testR03(base, tmpDir);
+    if (only === "all" || only === "h01") await testH01(base, tmpDir);
   } finally {
     if (typeof server.closeAllConnections === "function") server.closeAllConnections();
     await Promise.race([
