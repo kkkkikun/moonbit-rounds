@@ -1,6 +1,6 @@
 # 跨版本迁移验证（候选与正式分开记录）
 
-当前状态（2026-12-21）：**正式 0.2.0 升级未完成**。`moon.mod` 仍依赖公开版本 `kkkkikun/moonbit-crdt@0.1.0`，`0.2.0` 仅在本地候选包上验证，未发布到 Mooncakes，R04 保持未勾选。
+当前状态（2026-12-21）：**正式 0.2.0 升级未完成**。`moon.mod` 仍依赖公开版本 `kkkkikun/moonbit-crdt@0.1.0`，`0.2.0` 仅在本地候选包上验证，未发布到 Mooncakes，R04 保持未勾选。H11 已准备正式升级复验清单（见 §正式 0.2.0 升级复验清单），**仅准备、未执行**；当前基线复核日志 `docs/evidence/h11_baseline_checks.log`（`moon check`、`moon test` 7/7、固定 0.1.0 样本 `OK`）。
 
 ## 正式发布验证（FORMAL）
 
@@ -9,6 +9,33 @@
 - 固定样本：`samples/upgrade/0.1.0/local_record.txt`、`snapshot.txt`，由消费者临时模块安装公开 `kkkkikun/moonbit-crdt@0.1.0` 后经 `Session::save_local()` / `export_snapshot()` 生成，命令 `bash tools/make_upgrade_fixtures.sh`，校验 `samples/upgrade/0.1.0/SHA256SUMS`，生成记录 `docs/evidence/h07_fixture_generation.log`。
 - 长期测试源码：`upgrade_migration_test.mbt`，内嵌上述固定字节，只调用公开 API。当前 `moon.mod` 解析公开 `0.1.0`，`moon test` 7/7（基线回归）。
 - 正式 0.2.0 升级步骤（待 0.2.0 真正发布后执行，当前不可标记完成）：把 `moon.mod` 依赖改为公开 `kkkkikun/moonbit-crdt@0.2.0`，`moon check`、`moon test`（同一 `upgrade_migration_test.mbt` 读取固定 0.1.0 样本并恢复/编辑/重启/双端合并）、`bash tools/build_web.sh`、浏览器双端交班复验，并更新 R04 状态。
+
+### 正式 0.2.0 升级复验清单（H11，仅准备，未执行）
+
+前置条件：上游负责人授权并已真正在 Mooncakes 发布 `kkkkikun/moonbit-crdt@0.2.0`，且上游在全新空目录用 registry `0.2.0` 的消费者安装验证通过（步骤见上游 `docs/RELEASE_0.2.0_CHECKLIST.md`）。本轮未执行以下任何步骤：
+
+```sh
+export PATH="$HOME/.moon/bin:$PATH"
+cd /home/kikun/Competition/moonbit-rounds
+
+# 1. 授权后创建独立升级分支/提交，只改用公开版本依赖：
+#    moon.mod: import { "kkkkikun/moonbit-crdt@0.2.0", }
+#    禁止引用上游源码、本地路径候选或内部实现。
+moon tree                              # 必须解析到 registry kkkkikun/moonbit-crdt@0.2.0（非 workspace 候选）
+moon check                             # 0 warnings / 0 errors
+moon test                              # 7/7，含 upgrade_migration_test.mbt 固定 0.1.0 样本迁移
+( cd samples/upgrade/0.1.0 && sha256sum -c SHA256SUMS )
+bash tools/build_web.sh                # 记录 web/rounds_core.js SHA-256
+bash tools/make_samples.sh             # 记录 samples/*.rounds SHA-256
+node tools/browser_test.cjs --screenshots docs/screenshots
+# 必须通过 [r02]/[r03]/[h01]/[h02]/[h06] 共 5 个场景
+```
+
+通过后的更新与勾选条件：
+
+1. 把正式升级构建、测试、样本与浏览器日志保存到 `docs/evidence/`（例如 `h11_formal_upgrade_build.log`、`h11_formal_upgrade_browser.log`），更新本文件 FORMAL 状态与覆盖记录、`PLAN.md`、`docs/ACCEPTANCE.md`、`README.md` 中“0.2.0 未发布/升级待办”表述；如实记录发布日期、registry 解析结果、7/7 与 5 场景。
+2. 只有远程 GitHub Actions 在推送后全绿，且上述公开 0.2.0 依赖、7/7、固定样本迁移、构建/样本哈希与 5 个浏览器场景全部通过并归档后，才可评估勾选 R04；任何一项失败则保留失败日志且 R04 继续不勾选。
+3. 推送/合并下游前需负责人授权；不强制推送、不改写已有历史。候选包验证（H05/H07/H08/H09/H10 日志）始终与正式发布升级分开记录。
 
 ## 候选验证（CANDIDATE ONLY）
 

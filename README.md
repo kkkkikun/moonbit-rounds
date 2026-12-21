@@ -2,7 +2,7 @@
 
 一份可以带进无信号机房的巡检清单。两位值班员各自检查设备，交班时交换文件，集中查看还没检查的设备和需要复查的异常。
 
-**状态**　本地第一版已实现：R01–R03 完成，R04 部分完成（本地干净副本、样本、截图与复现步骤已通过；H09 已准备 CI 依赖与本地干净副本复核，远程 GitHub Actions 尚未执行；0.2.0 候选公开 API 迁移已在临时 workspace 验证，但公开 `0.2.0` 尚未发布、正式升级仍待办）。固定 0.1.0 公开版样本、`upgrade_migration_test.mbt` 与 `tools/candidate_upgrade_check.sh` 已固化，候选验证与正式升级严格分开记录于[升级验证](docs/UPGRADE.md)。详细命令、原始结果、截图与已知限制见[验收记录](docs/ACCEPTANCE.md)，复现步骤见[复现步骤](docs/REPRODUCE.md)。当前公开依赖为 Mooncakes 上的 `kkkkikun/moonbit-crdt@0.1.0`；`0.2.0` 列为本仓库升级待办。
+**状态**　本地第一版已实现：R01–R03 完成，R04 部分完成（本地干净副本、样本、截图与复现步骤已通过；H09 已准备 CI 依赖与本地干净副本复核，远程 GitHub Actions 尚未执行；H10 已用固定提交可复现候选包复验跨版本迁移，H11 已准备正式 0.2.0 升级复验清单；公开 `0.2.0` 尚未发布、正式升级仍待办）。固定 0.1.0 公开版样本、`upgrade_migration_test.mbt` 与 `tools/candidate_upgrade_check.sh` 已固化，候选验证与正式升级严格分开记录于[升级验证](docs/UPGRADE.md)。详细命令、原始结果、截图与已知限制见[验收记录](docs/ACCEPTANCE.md)，复现步骤见[复现步骤](docs/REPRODUCE.md)。当前公开依赖为 Mooncakes 上的 `kkkkikun/moonbit-crdt@0.1.0`；`0.2.0` 列为本仓库升级待办，待上游正式发布并获授权后复验。
 
 **自有下游声明**　巡记与 moonbit-crdt 由同一作者维护，是用于验证公开发布包实际可用性的自有下游产品，不计入上游 B06、C03 或 F05，也不冒充第三方采用。只使用合成巡检数据。
 

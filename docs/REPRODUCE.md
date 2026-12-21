@@ -18,7 +18,7 @@ moon check
 moon test
 ```
 
-领域测试在根包（`public_api_test.mbt`、`rounds_test.mbt`），只用公开 `kkkkikun/moonbit-crdt` API。
+领域测试在根包（`public_api_test.mbt`、`rounds_test.mbt`），只用公开 `kkkkikun/moonbit-crdt` API。正式 `0.2.0` 发布后的升级复验步骤（仅准备、未执行）见 `docs/UPGRADE.md`；候选包实验与正式安装结果严格分开。
 
 ## 构建离线网页
 
