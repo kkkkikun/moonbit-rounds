@@ -1,4 +1,4 @@
-const CACHE_NAME = "moonbit-rounds-v1";
+const CACHE_NAME = "moonbit-rounds-v2";
 const ASSETS = [
   "./",
   "./index.html",

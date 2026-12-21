@@ -1,0 +1,8 @@
+[h01] concurrent record writes, stale tabs, no Web Locks, import/new, retry, restart
+[h01] case 1: two blank tabs sharing one record lock
+[h01] case 2: concurrent blank create without Web Locks
+[h01] case 3: old tab stale write without Web Locks
+[h01] case 4: import and new-round race without Web Locks
+[h01] case 5: storage failure and retry
+[h01] ok
+[ok] browser tests passed (1 scenarios), temp=C:\Users\kikun\AppData\Local\Temp\rounds-browser-CcXTmW

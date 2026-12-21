@@ -1,6 +1,7 @@
 // 巡记 browser host: IndexedDB local record, offline assets, file exchange,
-// preview/confirm, save/export status, storage-failure retry and a per-document
-// tab lock.  All CRDT and domain logic lives in MoonBit (`MoonRounds.*`).
+// preview/confirm, save/export status, storage-failure retry, a record-scope
+// tab lock, and revision-checked writes.  All CRDT and domain logic lives in
+// MoonBit (`MoonRounds.*`).
 
 (function () {
   "use strict";
@@ -8,6 +9,7 @@
   const DB_NAME = "moonbit-rounds";
   const STORE = "state";
   const KEY = "current";
+  const LOCK_NAME = "rounds-record-current";
   const WRITER_KEY = "rounds.deviceWriter";
   const DEFAULT_ITEMS = ["东门", "机柜", "备用电源"];
   const STATUS_LABEL = { pending: "○ 待检", ok: "✓ 正常", issue: "! 异常" };
@@ -42,8 +44,10 @@
   let lastExport = { record: "", at: null, filename: "" };
   let readonly = false;
   let lockPending = false;
-  let currentLockDoc = "";
   let lockHandle = null;
+  let conflict = false;
+  let storageRevision = 0;
+  let writeQueue = Promise.resolve();
   let modalHandler = null;
   let previewBase = null;
 
@@ -172,7 +176,18 @@
     });
   }
 
-  function persistRecord(record) {
+  function normalizeRevision(stored) {
+    if (!stored) return 0;
+    return (typeof stored.revision === "number" && stored.revision > 0) ? stored.revision : 1;
+  }
+
+  function staleRecordError() {
+    const error = new Error("本机记录已在其他标签页更新");
+    error.code = "stale_record";
+    return error;
+  }
+
+  function persistRecord(record, expectedRevision) {
     return new Promise((resolve, reject) => {
       let tx;
       try {
@@ -182,25 +197,52 @@
         return;
       }
       let simulated = false;
-      tx.oncomplete = () => resolve();
+      let stale = false;
+      let nextRevision = expectedRevision + 1;
+      tx.oncomplete = () => resolve(nextRevision);
       tx.onerror = () => reject(tx.error || new Error("IndexedDB 写入失败"));
-      tx.onabort = () => reject(tx.error || new Error(simulated ? "模拟存储失败" : "IndexedDB 写入被中止"));
+      tx.onabort = () => reject(stale ? staleRecordError()
+        : (tx.error || new Error(simulated ? "模拟存储失败" : "IndexedDB 写入被中止")));
       if (failStorageBudget > 0) {
         failStorageBudget -= 1;
         simulated = true;
         tx.abort();
         return;
       }
-      tx.objectStore(STORE).put({ record: record, savedAt: Date.now() }, KEY);
+      const store = tx.objectStore(STORE);
+      const getRequest = store.get(KEY);
+      getRequest.onsuccess = () => {
+        const stored = getRequest.result;
+        const storedRevision = normalizeRevision(stored);
+        const matches = expectedRevision === 0
+          ? !stored
+          : (stored && storedRevision === expectedRevision);
+        if (!matches) {
+          stale = true;
+          try { tx.abort(); } catch (e) { reject(staleRecordError()); }
+          return;
+        }
+        nextRevision = storedRevision + 1;
+        store.put({ record: record, savedAt: Date.now(), revision: nextRevision }, KEY);
+      };
     });
   }
 
-  function acquireLock(docId) {
+  function persistNext(record) {
+    const run = writeQueue.then(() => persistRecord(record, storageRevision)).then((nextRevision) => {
+      storageRevision = nextRevision;
+      return nextRevision;
+    });
+    writeQueue = run.then(() => undefined, () => undefined);
+    return run;
+  }
+
+  function acquireLock() {
     if (!navigator.locks || !navigator.locks.request) {
       return Promise.resolve({ ok: true, release() {} });
     }
     return new Promise((resolve) => {
-      navigator.locks.request("rounds-doc-" + docId, { ifAvailable: true }, (lock) => {
+      navigator.locks.request(LOCK_NAME, { ifAvailable: true }, (lock) => {
         if (!lock) {
           resolve({ ok: false, release() {} });
           return;
@@ -218,28 +260,6 @@
       try { lockHandle.release(); } catch (e) {}
       lockHandle = null;
     }
-  }
-
-  async function ensureLockForDoc(docId) {
-    if (docId === currentLockDoc) return;
-    releaseLock();
-    currentLockDoc = docId || "";
-    readonly = false;
-    if (!docId) {
-      lockPending = false;
-      return;
-    }
-    lockPending = true;
-    renderAll();
-    const handle = await acquireLock(docId);
-    if (currentLockDoc !== docId) {
-      if (handle.ok) handle.release();
-      return;
-    }
-    lockHandle = handle.ok ? handle : null;
-    readonly = !handle.ok;
-    lockPending = false;
-    renderAll();
   }
 
   function inputDisabled() {
@@ -481,7 +501,7 @@
       node.textContent = savedText;
       node.dataset.state = saveStateAttr;
     }
-    const showRetry = saveState.status === "failed" && currentRecord !== "" && !readonly;
+    const showRetry = saveState.status === "failed" && currentRecord !== "" && !readonly && !conflict;
     for (const id of ["retry-save", "handover-retry-save"]) {
       const node = $(id);
       if (!node) continue;
@@ -506,7 +526,11 @@
   }
 
   function updateControls() {
-    $("readonly-banner").hidden = !readonly;
+    const banner = $("readonly-banner");
+    banner.hidden = !readonly;
+    banner.textContent = conflict
+      ? "本机记录已在其他标签页更新，本页只读。请刷新后继续。"
+      : "本机记录已在另一个标签页打开，本页只读。请关闭其他标签页后刷新。";
     const noDoc = currentRecord === "";
     $("new-round-btn").disabled = inputDisabled();
     $("continue-btn").disabled = noDoc || lockPending;
@@ -527,7 +551,6 @@
       $("item-list").textContent = "";
       $("handover-issues").textContent = "";
       $("handover-pending").textContent = "";
-      if (currentLockDoc !== "") ensureLockForDoc("");
       updateControls();
       renderStatuses();
       return;
@@ -600,9 +623,6 @@
     $("handover-issues-empty").hidden = issueCount !== 0;
     $("handover-pending-empty").hidden = pendingCount !== 0;
 
-    if (all.doc !== currentLockDoc) {
-      ensureLockForDoc(all.doc);
-    }
     updateControls();
     renderStatuses();
   }
@@ -623,6 +643,15 @@
     renderAll();
   }
 
+  function markStaleConflict() {
+    conflict = true;
+    readonly = true;
+    releaseLock();
+    saveState = { status: "failed", at: null, message: "本机记录已在其他标签页更新" };
+    showMessage("本机记录已在其他标签页更新，本页修改未保存；请刷新后继续。", "error");
+    renderAll();
+  }
+
   async function commitRecord(newRecord) {
     if (readonly || lockPending) {
       showMessage("本页当前只读或正在锁定巡检单，请稍后重试", "error");
@@ -637,7 +666,7 @@
     renderAll();
     const rec = newRecord;
     try {
-      await persistRecord(rec);
+      await persistNext(rec);
       savedRecord = rec;
       savedAt = Date.now();
       if (currentRecord === rec) {
@@ -646,6 +675,10 @@
       renderStatuses();
       return true;
     } catch (error) {
+      if (error && error.code === "stale_record") {
+        markStaleConflict();
+        return false;
+      }
       if (currentRecord === rec) {
         saveState = {
           status: "failed",
@@ -659,12 +692,12 @@
   }
 
   async function retrySave() {
-    if (!currentRecord || readonly || lockPending) return;
+    if (!currentRecord || readonly || lockPending || conflict) return;
     const rec = currentRecord;
     saveState = { status: "saving", at: null, message: "" };
     renderStatuses();
     try {
-      await persistRecord(rec);
+      await persistNext(rec);
       savedRecord = rec;
       savedAt = Date.now();
       if (currentRecord === rec) {
@@ -672,6 +705,10 @@
       }
       renderStatuses();
     } catch (error) {
+      if (error && error.code === "stale_record") {
+        markStaleConflict();
+        return;
+      }
       if (currentRecord === rec) {
         saveState = {
           status: "failed",
@@ -880,16 +917,16 @@
     try {
       db = await openDb();
       const stored = await loadStored();
-      if (stored && typeof stored.record === "string" && stored.record !== "") {
+      const hasStored = stored && typeof stored.record === "string" && stored.record !== "";
+      storageRevision = hasStored ? normalizeRevision(stored) : 0;
+      const lock = await acquireLock();
+      lockHandle = lock.ok ? lock : null;
+      readonly = !lock.ok;
+      if (hasStored) {
         currentRecord = stored.record;
         savedRecord = stored.record;
         savedAt = stored.savedAt || null;
         saveState = { status: "saved", at: savedAt, message: "" };
-        const viewText = core.view(currentRecord, "all");
-        if (!parseErr(viewText)) {
-          const info = parseView(viewText);
-          await ensureLockForDoc(info.doc);
-        }
       } else {
         saveState = { status: "idle", at: null, message: "" };
       }
