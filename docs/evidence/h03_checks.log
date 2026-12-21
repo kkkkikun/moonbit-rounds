@@ -1,0 +1,6 @@
+$ moon check
+Finished. moon: no work to do
+check_rc=0
+$ moon test
+Total tests: 6, passed: 6, failed: 0.
+test_rc=0

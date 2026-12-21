@@ -1,4 +1,4 @@
-# 巡记验收记录（G06 / R01–R04）
+# 巡记验收记录（G06 / R01–R04 / H01–H05）
 
 > **自有下游声明**：`kkkkikun/moonbit-rounds` 由 moonbit-crdt 同一作者维护，是用于验证公开包实际可用性的自有独立下游产品，不计入 B06、C03 或 F05，也不伪装为第三方采用。全部巡检数据均为合成数据。
 
@@ -43,9 +43,9 @@
 - 同字段并发结果与限制（`rounds_test.mbt` + 编译后 core 实测）：A、B 同时把同一卡改名（A→「机柜 03」、B→「机柜 04」，同一时钟不同写者），双向合并后双方均为「机柜 04」，即库裁决保留一方；**不保证保留双方备注**。不同字段并发（A 改名、B 标记异常+标签）双方字段全部保留并收敛。
 - 截图：`docs/screenshots/05-handover-initial.png`、`06-import-preview.png`、`07-offline-reopen-list.png`、`08-import-preview-changed.png`、`09-handover-after-first-sync.png`、`10-handover-review-ok.png`、`11-list-review-ok.png`、`12-handover-final.png`。
 
-## R04 独立复现与升级
+## R04 独立复现与升级（部分完成，未勾选）
 
-目标：干净副本只检出本仓库完成检查、测试、构建与浏览器交班；保留公开版生成的合成样本与生成命令；第二个公开版本可用时升级、恢复、再编辑并与另一端合并，未发布时标记升级待办；交付复现步骤、截图、失败轨迹与接口问题清单。
+状态（2026-12-21）：本地干净副本、样本、复现步骤、截图与接口清单已完成；远程 GitHub Actions 因未授权推送尚未执行，`0.2.0` 尚未在 Mooncakes 发布、升级复验待完成，因此本项保持未完成。目标：干净副本只检出本仓库完成检查、测试、构建与浏览器交班；保留公开版生成的合成样本与生成命令；第二个公开版本可用时升级、恢复、再编辑并与另一端合并，未发布时标记升级待办；交付复现步骤、截图、失败轨迹与接口问题清单。
 
 - 干净副本（2026-12-21，仅本仓库，复制时排除 `.git`、`_build`、`.mooncakes`、`node_modules`、`docs/screenshots`、`samples`、`web/rounds_core.js`）：
   ```sh
@@ -54,7 +54,7 @@
   # Windows Git Bash，指向干净副本：
   node tools/browser_test.cjs --screenshots docs/screenshots
   ```
-  结果：`moon check` 0 errors（97 个 `test_unqualified_package` 命名风格警告）、`moon test` 6/6；`web/rounds_core.js` 与三份样本重新生成后的 SHA-256 与仓库提交版本逐字节一致；浏览器 `[r02] ok`、`[r03] ok`（含损坏/未知状态/空标题拒绝），共 2 个场景通过并重新生成 12 张截图。原始日志见 `docs/evidence/checks_summary.txt`、`docs/evidence/browser_test.log`、`docs/evidence/artifacts.sha256`。
+  结果：`moon check` 0 errors、0 warnings（H03 已消除此前 97 条 `test_unqualified_package` 警告）、`moon test` 6/6；`web/rounds_core.js` 与三份样本重新生成后的 SHA-256 与仓库提交版本逐字节一致；浏览器 `[r02] ok`、`[r03] ok`（含损坏/未知状态/空标题拒绝），共 2 个场景通过并重新生成 12 张截图。原始日志见 `docs/evidence/checks_summary.txt`、`docs/evidence/browser_test.log`、`docs/evidence/artifacts.sha256`。
 - **CI 状态**：`.github/workflows/ci.yml` 已写入只检出本仓库、安装 MoonBit/Node/playwright-core、检查、测试、构建、生成样本、运行浏览器交班的步骤；由于本批禁止推送/公开发布，**GitHub Actions 远程运行尚未执行**，以本地干净副本按同等步骤验证代替，列为待推送后确认项（`docs/evidence/upgrade_check.log` 为升级错误原文）。
 
 ### 合成样本
@@ -86,6 +86,6 @@
 - 自有下游：同一作者维护，仅用于独立下游验证；不计 B06/C03/F05；样本与测试数据全部合成。
 - 仅单张巡检单、移动浏览器 PWA；无账号/云同步/实时同步/照片/定位；快照为可能含明文的全量文件，只适合可信设备间交换；首版不提供删除检查项。
 - 同字段并发遵守库裁决，只保留一方；不支持合并双方备注。
-- 本机身份保存在 `localStorage`、记录保存在 IndexedDB；清除站点数据或换浏览器配置会表现为新设备（需重新导入交班文件）。同一文档多标签通过浏览器 Web Locks 只读保护，不支持跨浏览器实时刷新。
+- 本机身份保存在 `localStorage`、记录保存在 IndexedDB；清除站点数据或换浏览器配置会表现为新设备（需重新导入交班文件）。单一 `current` 记录使用记录范围 Web Lock（空白标签页也参与）与 IndexedDB 递增版本校验；其他标签页只读，无 Web Locks 或锁失效时过期标签页写入被拒绝并提示刷新，不支持跨浏览器实时刷新。
 - 浏览器端断网与重启用 Playwright 持久化配置 + `setOffline` 模拟，并验证了 Service Worker 缓存与 IndexedDB 持久化；未在真实手机硬件上人工试用。
 - 升级到 0.2.0 的验证待公开版本发布后执行；当前仅验证 0.1.0 公开包。
