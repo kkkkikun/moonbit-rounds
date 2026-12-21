@@ -4,3 +4,4 @@ node_modules/
 test-results/
 pkg.generated.mbti
 *.log
+!docs/evidence/*.log

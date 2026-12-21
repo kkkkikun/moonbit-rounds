@@ -1,0 +1,8 @@
+[r02] offline editing, restart, storage failure, tab lock
+[r02] ok
+[r03] two isolated browsers, file handover, preview/cancel/confirm, invalid files
+[r03] invalid file: corrupt
+[r03] invalid file: invalid-status
+[r03] invalid file: empty-title
+[r03] ok
+[ok] browser tests passed (2 scenarios), temp=C:\Users\kikun\AppData\Local\Temp\rounds-browser-p9hkw5

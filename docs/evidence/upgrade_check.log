@@ -1,0 +1,20 @@
+== 0.1.0
+Registry index updated successfully
+Using cached kkkkikun/moonbit-crdt@0.1.0
+RC:0
+name = "kkkkikun/rounds-upgrade-check"
+version = "0.0.1"
+
+import {
+  "kkkkikun/moonbit-crdt@0.1.0",
+}
+== 0.2.0
+Registry index updated successfully
+Error: Module `kkkkikun/moonbit-crdt` has no version 0.2.0
+RC:0
+name = "kkkkikun/rounds-upgrade-check"
+version = "0.0.1"
+
+import {
+  "kkkkikun/moonbit-crdt@0.1.0",
+}
