@@ -1,0 +1,8 @@
+moonbit-crdt-board-snapshot
+version 1
+doc round-demo
+clock 0
+card X@1
+title 1 0 X 坏项
+column 1 0 X broken
+end

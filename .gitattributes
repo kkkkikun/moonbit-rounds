@@ -1,0 +1,2 @@
+# Snapshot wire format uses a trailing space to encode an empty title field.
+samples/*.rounds whitespace=-trailing-space

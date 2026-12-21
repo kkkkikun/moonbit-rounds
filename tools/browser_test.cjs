@@ -1,0 +1,685 @@
+// End-to-end browser checks for 巡记 (R02/R03/R04).
+// Runs Windows Node + installed Chrome via playwright-core; static server serves ./web.
+// Usage: node tools/browser_test.cjs [--screenshots <dir>] [--only r02|r03]
+
+"use strict";
+
+const http = require("http");
+const fs = require("fs");
+const os = require("os");
+const path = require("path");
+
+const CHROME = process.env.CHROME_PATH || "C:/Program Files/Google/Chrome/Application/chrome.exe";
+let playwright;
+try {
+  playwright = require("playwright-core");
+} catch (error) {
+  playwright = require(process.env.PLAYWRIGHT_CORE || "C:/Users/kikun/node_modules/playwright-core");
+}
+const { chromium } = playwright;
+
+const WEB_DIR = path.join(__dirname, "..", "web");
+const SAMPLES_DIR = path.join(__dirname, "..", "samples");
+const MIME = {
+  ".html": "text/html; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".js": "application/javascript; charset=utf-8",
+  ".webmanifest": "application/manifest+json; charset=utf-8",
+  ".json": "application/json; charset=utf-8",
+  ".rounds": "text/plain; charset=utf-8",
+};
+
+let screenshotDir = null;
+let testsRun = 0;
+
+function assert(condition, message) {
+  if (!condition) {
+    throw new Error("assertion failed: " + message);
+  }
+}
+
+function assertEqual(actual, expected, label) {
+  if (actual !== expected) {
+    throw new Error("assertion failed: " + label + " expected " + JSON.stringify(expected) +
+      " got " + JSON.stringify(actual));
+  }
+}
+
+function startServer() {
+  return new Promise((resolve, reject) => {
+    const server = http.createServer((req, res) => {
+      let pathname = "/";
+      try {
+        pathname = decodeURIComponent(new URL(req.url, "http://127.0.0.1").pathname);
+      } catch (e) {
+        res.writeHead(400);
+        res.end("bad request");
+        return;
+      }
+      if (pathname === "/") pathname = "/index.html";
+      const file = path.normalize(path.join(WEB_DIR, pathname));
+      if (!file.startsWith(WEB_DIR)) {
+        res.writeHead(403);
+        res.end("forbidden");
+        return;
+      }
+      fs.readFile(file, (err, data) => {
+        if (err) {
+          res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });
+          res.end("not found");
+          return;
+        }
+        res.writeHead(200, {
+          "Content-Type": MIME[path.extname(file)] || "application/octet-stream",
+          "Cache-Control": "no-cache",
+        });
+        res.end(data);
+      });
+    });
+    server.on("error", reject);
+    server.listen(0, "127.0.0.1", () => {
+      resolve({ server, port: server.address().port });
+    });
+  });
+}
+
+async function launchProfile(profileDir, url, options) {
+  const opts = options || {};
+  fs.mkdirSync(profileDir, { recursive: true });
+  const context = await chromium.launchPersistentContext(profileDir, {
+    executablePath: CHROME,
+    headless: true,
+    viewport: { width: 390, height: 844 },
+    acceptDownloads: true,
+    args: ["--no-first-run", "--disable-features=Translate"],
+  });
+  const page = context.pages()[0] || (await context.newPage());
+  if (opts.offline) await context.setOffline(true);
+  await page.goto(url, { waitUntil: "domcontentloaded" });
+  await page.waitForSelector('body[data-ready="1"]', { timeout: 15000 });
+  return { context, page };
+}
+
+async function ensureServiceWorker(page) {
+  await page.evaluate(async () => {
+    if (!("serviceWorker" in navigator)) return;
+    await navigator.serviceWorker.ready;
+  });
+  const controlled = await page.evaluate(() => !!navigator.serviceWorker.controller);
+  if (!controlled) {
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 15000 });
+  }
+  await page.waitForFunction(() => navigator.serviceWorker.controller !== null, null, { timeout: 10000 });
+}
+
+async function waitReady(page) {
+  await page.waitForSelector('body[data-ready="1"]', { timeout: 15000 });
+}
+
+async function waitList(page) {
+  await page.waitForSelector("#list-view:not([hidden])", { timeout: 10000 });
+}
+
+async function waitSaved(page) {
+  await page.waitForFunction(() => {
+    const node = document.querySelector("#save-status");
+    return node && node.dataset.state === "saved";
+  }, null, { timeout: 8000 });
+}
+
+async function waitRowsEnabled(page) {
+  await page.waitForFunction(() => {
+    const button = document.querySelector("#item-list .item .btn-set-ok");
+    return button && !button.disabled;
+  }, null, { timeout: 8000 });
+}
+
+async function shot(page, name) {
+  if (!screenshotDir) return;
+  fs.mkdirSync(screenshotDir, { recursive: true });
+  await page.screenshot({ path: path.join(screenshotDir, name), fullPage: false });
+}
+
+async function createRound(page) {
+  await page.click("#new-round-btn");
+  await waitList(page);
+  await page.waitForFunction(() => document.querySelectorAll("#item-list .item").length === 3, null, { timeout: 8000 });
+  await waitSaved(page);
+  await waitRowsEnabled(page);
+}
+
+async function writerOf(page) {
+  const text = await page.locator("#list-writer-chip").textContent();
+  return text.replace("本机身份", "").trim();
+}
+
+async function docOf(page) {
+  return (await page.locator("#list-doc-id").textContent()).trim();
+}
+
+function row(page, id) {
+  return page.locator(`#item-list .item[data-id="${id}"]`);
+}
+
+async function renameItem(page, id, title) {
+  const target = row(page, id);
+  await target.locator(".btn-rename").click();
+  await target.locator(".rename-input").fill(title);
+  await target.locator(".btn-rename-save").click();
+  await page.waitForFunction(({ cardId, nextTitle }) => {
+    const node = document.querySelector(`#item-list .item[data-id="${cardId}"] .item-title`);
+    return node && node.textContent === nextTitle;
+  }, { cardId: id, nextTitle: title }, { timeout: 8000 });
+  await waitSaved(page);
+}
+
+async function setStatus(page, id, status) {
+  const target = row(page, id);
+  await target.locator(status === "ok" ? ".btn-set-ok" : ".btn-set-issue").click();
+  const badgeText = status === "ok" ? "✓ 正常" : "! 异常";
+  await page.waitForFunction(({ cardId, expected }) => {
+    const node = document.querySelector(`#item-list .item[data-id="${cardId}"] .status-badge`);
+    return node && node.textContent === expected;
+  }, { cardId: id, expected: badgeText }, { timeout: 8000 });
+  await waitSaved(page);
+}
+
+async function addTag(page, id, tag) {
+  const target = row(page, id);
+  await target.locator(".tag-input").fill(tag);
+  await target.locator(".btn-add-tag").click();
+  await page.waitForFunction(({ cardId, expected }) => {
+    const node = document.querySelector(`#item-list .item[data-id="${cardId}"] .tags`);
+    return node && node.textContent.includes(expected);
+  }, { cardId: id, expected: tag }, { timeout: 8000 });
+  await waitSaved(page);
+}
+
+async function countsOf(page) {
+  return {
+    total: Number(await page.locator("#count-total").textContent()),
+    checked: Number(await page.locator("#count-checked").textContent()),
+    issues: Number(await page.locator("#count-issues").textContent()),
+    pending: Number(await page.locator("#count-pending").textContent()),
+  };
+}
+
+async function handoverCountsOf(page) {
+  await page.click('.nav-btn[data-route="handover"]');
+  await page.waitForSelector("#handover-view:not([hidden])");
+  return {
+    total: Number(await page.locator("#handover-total").textContent()),
+    checked: Number(await page.locator("#handover-checked").textContent()),
+    issues: Number(await page.locator("#handover-issues-total").textContent()),
+    pending: Number(await page.locator("#handover-pending-total").textContent()),
+  };
+}
+
+async function exportFile(page, outPath) {
+  await page.click('.nav-btn[data-route="handover"]');
+  await page.waitForSelector("#handover-view:not([hidden])");
+  await page.waitForFunction(() => {
+    const button = document.querySelector("#export-btn");
+    return button && !button.disabled;
+  }, null, { timeout: 8000 });
+  const [download] = await Promise.all([
+    page.waitForEvent("download"),
+    page.click("#export-btn"),
+  ]);
+  await download.saveAs(outPath);
+  return download.suggestedFilename();
+}
+
+async function waitModal(page) {
+  await page.waitForSelector("#modal:not([hidden])", { timeout: 8000 });
+}
+
+async function modalText(page) {
+  return (await page.locator("#modal-body").textContent()) || "";
+}
+
+async function confirmModal(page) {
+  await page.click("#modal-confirm");
+  await page.waitForSelector("#modal", { state: "hidden", timeout: 8000 });
+}
+
+async function cancelModal(page) {
+  await page.click("#modal-cancel");
+  await page.waitForSelector("#modal", { state: "hidden", timeout: 8000 });
+}
+
+async function upload(page, filePath) {
+  await page.setInputFiles("#import-file", filePath);
+}
+
+async function closeContext(context) {
+  await context.close();
+}
+
+async function assertRowState(page, id, expected) {
+  const target = row(page, id);
+  const title = await target.locator(".item-title").textContent();
+  const badge = await target.locator(".status-badge").textContent();
+  const tagWrap = target.locator(".tags");
+  const tagText = (await tagWrap.count()) ? ((await tagWrap.textContent()) || "") : "";
+  if (expected.title !== undefined) assertEqual(title, expected.title, "title of " + id);
+  if (expected.badge !== undefined) assertEqual(badge, expected.badge, "badge of " + id);
+  if (expected.tag !== undefined) assert(tagText.includes(expected.tag), "tag " + expected.tag + " on " + id + " got " + tagText);
+  if (expected.noTag !== undefined) assert(!tagText.includes(expected.noTag), "unexpected tag " + expected.noTag + " on " + id);
+}
+
+async function testR02(base, tmpDir) {
+  console.log("[r02] offline editing, restart, storage failure, tab lock");
+  const profile = path.join(tmpDir, "r02-main");
+  let { context, page } = await launchProfile(profile, base);
+  await ensureServiceWorker(page);
+  await shot(page, "01-home-empty.png");
+  await createRound(page);
+  const writer = await writerOf(page);
+  const doc = await docOf(page);
+  assert(writer.startsWith("dev-"), "writer should be generated locally, got " + writer);
+  const door = writer + "@1";
+  const rack = writer + "@2";
+  const power = writer + "@3";
+  let titles = await page.locator("#item-list .item .item-title").allTextContents();
+  assertEqual(titles.join("|"), "东门|机柜|备用电源", "initial pending order");
+  assertEqual(JSON.stringify(await countsOf(page)), JSON.stringify({ total: 3, checked: 0, issues: 0, pending: 3 }), "initial counts");
+  assertEqual(await page.locator("#save-status").getAttribute("data-state"), "saved", "saved state");
+
+  await page.click('.filter-btn[data-filter="pending"]');
+  assertEqual(await page.locator("#item-list .item").count(), 3, "pending filter");
+  await page.click('.filter-btn[data-filter="issue"]');
+  assertEqual(await page.locator("#item-list .item").count(), 0, "issue filter empty");
+  assert(await page.locator("#list-empty").isVisible(), "empty filter message visible");
+  await page.click('.filter-btn[data-filter="all"]');
+
+  await setStatus(page, rack, "issue");
+  await addTag(page, rack, "温度偏高");
+  await assertRowState(page, rack, { title: "机柜", badge: "! 异常", tag: "温度偏高" });
+  assertEqual(JSON.stringify(await countsOf(page)), JSON.stringify({ total: 3, checked: 1, issues: 1, pending: 2 }), "issue counts");
+  await page.click('.filter-btn[data-filter="issue"]');
+  assertEqual(await page.locator("#item-list .item").count(), 1, "issue filter 1");
+  await page.click('.filter-btn[data-filter="pending"]');
+  assertEqual(await page.locator("#item-list .item").count(), 2, "pending filter 2");
+  await page.click('.filter-btn[data-filter="all"]');
+  await renameItem(page, rack, "机柜 03");
+  await assertRowState(page, rack, { title: "机柜 03", badge: "! 异常", tag: "温度偏高" });
+  await shot(page, "02-list-issue.png");
+
+  await page.evaluate(() => navigator.serviceWorker.ready);
+  await context.setOffline(true);
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await waitReady(page);
+  await page.click("#continue-btn");
+  await waitList(page);
+  await waitRowsEnabled(page);
+  await assertRowState(page, rack, { title: "机柜 03", badge: "! 异常", tag: "温度偏高" });
+  assertEqual(JSON.stringify(await countsOf(page)), JSON.stringify({ total: 3, checked: 1, issues: 1, pending: 2 }), "offline reload counts");
+  await setStatus(page, power, "ok");
+  assertEqual(JSON.stringify(await countsOf(page)), JSON.stringify({ total: 3, checked: 2, issues: 1, pending: 1 }), "offline edit counts");
+  await shot(page, "03-offline-edit.png");
+  await closeContext(context);
+
+  ({ context, page } = await launchProfile(profile, base, { offline: true }));
+  await waitReady(page);
+  await page.click("#continue-btn");
+  await waitList(page);
+  await waitRowsEnabled(page);
+  await assertRowState(page, rack, { title: "机柜 03", badge: "! 异常", tag: "温度偏高" });
+  assertEqual(JSON.stringify(await countsOf(page)), JSON.stringify({ total: 3, checked: 2, issues: 1, pending: 1 }), "offline reopen counts");
+  assertEqual(await page.locator("#list-doc-id").textContent(), doc, "doc id persisted");
+  assertEqual(await writerOf(page), writer, "local writer persists across restart");
+  await closeContext(context);
+
+  // Simulated storage failure: must be visible, never report saved, retry succeeds.
+  const failProfile = path.join(tmpDir, "r02-fail");
+  ({ context, page } = await launchProfile(failProfile, base + "?failstorage=1"));
+  await createRoundExpectFailure(page);
+  const failState = await page.locator("#save-status").getAttribute("data-state");
+  assertEqual(failState, "failed", "save failure state");
+  const failText = (await page.locator("#save-status").textContent()) || "";
+  assert(failText.includes("未保存"), "failure text mentions not saved: " + failText);
+  assert(await page.locator("#retry-save").isVisible(), "retry button visible");
+  assert(await page.locator("#retry-save").isEnabled(), "retry button enabled");
+  await shot(page, "04-storage-failed.png");
+  await page.click("#retry-save");
+  await waitSaved(page);
+  assert(await page.locator("#retry-save").isHidden(), "retry hidden after success");
+  assert((await page.locator("#save-status").textContent()).includes("已保存到本机"), "saved text after retry");
+  await closeContext(context);
+  ({ context, page } = await launchProfile(failProfile, base));
+  await page.click("#continue-btn");
+  await waitList(page);
+  await waitRowsEnabled(page);
+  assertEqual(await page.locator("#item-list .item").count(), 3, "retry persisted record after restart");
+  await closeContext(context);
+
+  // Two tabs on same document: second tab read-only, first still editable.
+  const lockProfile = path.join(tmpDir, "r02-lock");
+  ({ context, page } = await launchProfile(lockProfile, base));
+  await createRound(page);
+  const lockWriter = await writerOf(page);
+  const lockRack = lockWriter + "@2";
+  const page2 = await context.newPage();
+  await page2.goto(base, { waitUntil: "domcontentloaded" });
+  await waitReady(page2);
+  await page2.waitForFunction(() => !document.querySelector("#readonly-banner").hidden, null, { timeout: 8000 });
+  await page2.click("#continue-btn");
+  await waitList(page2);
+  assert(await page2.locator("#readonly-banner").isVisible(), "readonly banner visible in second tab");
+  assert(await row(page2, lockRack).locator(".btn-set-ok").isDisabled(), "second tab row disabled");
+  assert(await row(page2, lockRack).locator(".tag-input").isDisabled(), "second tab tag input disabled");
+  await setStatus(page, lockRack, "ok");
+  assertEqual((await row(page2, lockRack).locator(".status-badge").textContent()), "○ 待检", "second tab stays read-only static view");
+  await closeContext(context);
+
+  testsRun += 1;
+  console.log("[r02] ok");
+}
+
+async function createRoundExpectFailure(page) {
+  await page.click("#new-round-btn");
+  await waitList(page);
+  await page.waitForFunction(() => {
+    const node = document.querySelector("#save-status");
+    return node && node.dataset.state === "failed";
+  }, null, { timeout: 8000 });
+}
+
+async function testR03(base, tmpDir) {
+  console.log("[r03] two isolated browsers, file handover, preview/cancel/confirm, invalid files");
+  const profileA = path.join(tmpDir, "r03-a");
+  const profileB = path.join(tmpDir, "r03-b");
+  const profileC = path.join(tmpDir, "r03-c");
+  const initialPath = path.join(tmpDir, "initial.rounds");
+  const aHandoverPath = path.join(tmpDir, "a-handover.rounds");
+  const bHandoverPath = path.join(tmpDir, "b-handover.rounds");
+  const bReviewPath = path.join(tmpDir, "b-review.rounds");
+  const wrongDocPath = path.join(tmpDir, "wrong-doc.rounds");
+  const corruptPath = path.join(tmpDir, "corrupt.rounds");
+  const invalidStatusPath = path.join(tmpDir, "invalid-status.rounds");
+  const emptyTitlePath = path.join(tmpDir, "empty-title.rounds");
+  fs.writeFileSync(corruptPath, "not a snapshot\n", "utf8");
+  for (const name of ["round-initial.rounds", "invalid-status.rounds", "empty-title.rounds"]) {
+    assert(fs.existsSync(path.join(SAMPLES_DIR, name)), "sample missing: " + name + " (run tools/make_samples.sh)");
+  }
+
+  let { context: ctxA, page: pageA } = await launchProfile(profileA, base);
+  await ensureServiceWorker(pageA);
+  await createRound(pageA);
+  const writerA = await writerOf(pageA);
+  const docId = await docOf(pageA);
+  const door = writerA + "@1";
+  const rack = writerA + "@2";
+  const power = writerA + "@3";
+  assertEqual(JSON.stringify(await countsOf(pageA)), JSON.stringify({ total: 3, checked: 0, issues: 0, pending: 3 }), "A initial counts");
+  assert((await pageA.locator("#home-view").isHidden()), "A on list after create");
+  const initialName = await exportFile(pageA, initialPath);
+  assert(initialName.endsWith(".rounds"), "export file extension: " + initialName);
+  assert((await pageA.locator("#handover-export-status").textContent()).includes("已导出"), "export status after export");
+  assert((await pageA.locator("#handover-save-status").textContent()).includes("已保存到本机"), "save status in handover");
+  await shot(pageA, "05-handover-initial.png");
+
+  // Same-document malformed fixtures derived from the public exported snapshot.
+  const initialText = fs.readFileSync(initialPath, "utf8");
+  assert(/\nend\n$/.test(initialText), "unexpected exported snapshot format");
+  const injectCard = (cardId, writer, title, column) =>
+    initialText.replace(/\nend\n$/, `\ncard ${cardId}\ntitle 9 0 ${writer} ${title}\ncolumn 9 0 ${writer} ${column}\nend\n`);
+  const badStatusText = injectCard("bad@9", "bad", "坏项", "broken");
+  assert(badStatusText !== initialText, "could not inject unknown status into initial snapshot");
+  fs.writeFileSync(invalidStatusPath, badStatusText, "utf8");
+  const badTitleText = injectCard("empty@9", "empty", "", "pending");
+  assert(badTitleText !== initialText, "could not inject empty title into initial snapshot");
+  fs.writeFileSync(emptyTitlePath, badTitleText, "utf8");
+
+  let { context: ctxB, page: pageB } = await launchProfile(profileB, base);
+  await ensureServiceWorker(pageB);
+  await upload(pageB, initialPath);
+  await waitModal(pageB);
+  assertEqual(await pageB.locator("#modal-title").textContent(), "导入交班文件", "fresh import modal title");
+  let text = await modalText(pageB);
+  assert(text.includes("新增 3 项"), "fresh preview shows 3 new: " + text);
+  await shot(pageB, "06-import-preview.png");
+  await confirmModal(pageB);
+  await waitList(pageB);
+  await pageB.waitForFunction(() => document.querySelectorAll("#item-list .item").length === 3, null, { timeout: 8000 });
+  await waitSaved(pageB);
+  await waitRowsEnabled(pageB);
+  const writerB = await writerOf(pageB);
+  assert(writerB !== writerA, "B writer differs from A: " + writerB + " vs " + writerA);
+  assertEqual(await docOf(pageB), docId, "B keeps document id");
+  assertEqual(await row(pageB, rack).locator(".item-title").textContent(), "机柜", "B card id preserved");
+  assert((await pageB.locator("#message").textContent()).includes("新身份"), "B import message notes new identity");
+
+  // Offline edits on both isolated profiles, then close/reopen offline.
+  await pageA.click('.nav-btn[data-route="list"]');
+  await pageA.waitForSelector("#list-view:not([hidden])");
+  await ctxA.setOffline(true);
+  await ctxB.setOffline(true);
+  await renameItem(pageA, rack, "机柜 03");
+  await setStatus(pageB, rack, "issue");
+  await addTag(pageB, rack, "温度偏高");
+  await assertRowState(pageB, rack, { title: "机柜", badge: "! 异常", tag: "温度偏高" });
+  assertEqual(JSON.stringify(await countsOf(pageB)), JSON.stringify({ total: 3, checked: 1, issues: 1, pending: 2 }), "B counts after offline edit");
+  await closeContext(ctxA);
+  await closeContext(ctxB);
+
+  ({ context: ctxA, page: pageA } = await launchProfile(profileA, base, { offline: true }));
+  ({ context: ctxB, page: pageB } = await launchProfile(profileB, base, { offline: true }));
+  await waitReady(pageA);
+  await waitReady(pageB);
+  await pageA.click("#continue-btn");
+  await pageB.click("#continue-btn");
+  await waitList(pageA);
+  await waitList(pageB);
+  await waitRowsEnabled(pageA);
+  await waitRowsEnabled(pageB);
+  await assertRowState(pageA, rack, { title: "机柜 03", badge: "○ 待检", noTag: "温度偏高" });
+  await assertRowState(pageB, rack, { title: "机柜", badge: "! 异常", tag: "温度偏高" });
+  assertEqual(JSON.stringify(await countsOf(pageA)), JSON.stringify({ total: 3, checked: 0, issues: 0, pending: 3 }), "A offline reopen counts");
+  assertEqual(JSON.stringify(await countsOf(pageB)), JSON.stringify({ total: 3, checked: 1, issues: 1, pending: 2 }), "B offline reopen counts");
+  await shot(pageA, "07-offline-reopen-list.png");
+
+  await exportFile(pageA, aHandoverPath);
+  await exportFile(pageB, bHandoverPath);
+
+  // Preview + cancel leaves A untouched.
+  await upload(pageA, bHandoverPath);
+  await waitModal(pageA);
+  text = await modalText(pageA);
+  assert(text.includes("新增 0 项，变更 1 项"), "A preview B file counts: " + text);
+  assert(text.includes("机柜 03"), "A preview shows merged title: " + text);
+  assert(text.includes("异常") && text.includes("温度偏高"), "A preview shows merged status/tag: " + text);
+  await shot(pageA, "08-import-preview-changed.png");
+  await cancelModal(pageA);
+  await assertRowState(pageA, rack, { title: "机柜 03", badge: "○ 待检", noTag: "温度偏高" });
+  assertEqual(JSON.stringify(await countsOf(pageA)), JSON.stringify({ total: 3, checked: 0, issues: 0, pending: 3 }), "A unchanged after cancel");
+
+  // Confirm merge B -> A.
+  await upload(pageA, bHandoverPath);
+  await waitModal(pageA);
+  await confirmModal(pageA);
+  await pageA.click('.nav-btn[data-route="list"]');
+  await pageA.waitForFunction(({ cardId }) => {
+    const badge = document.querySelector(`#item-list .item[data-id="${cardId}"] .status-badge`);
+    const tags = document.querySelector(`#item-list .item[data-id="${cardId}"] .tags`);
+    return badge && badge.textContent === "! 异常" && tags && tags.textContent.includes("温度偏高");
+  }, { cardId: rack }, { timeout: 8000 });
+  await waitSaved(pageA);
+  await assertRowState(pageA, rack, { title: "机柜 03", badge: "! 异常", tag: "温度偏高" });
+  assertEqual(JSON.stringify(await countsOf(pageA)), JSON.stringify({ total: 3, checked: 1, issues: 1, pending: 2 }), "A counts after merge");
+  let allTitlesA = await pageA.locator("#item-list .item .item-title").allTextContents();
+  assertEqual(allTitlesA.join("|"), "机柜 03|东门|备用电源", "issue first then pending by id");
+  await pageA.click('.nav-btn[data-route="handover"]');
+  await pageA.waitForSelector("#handover-view:not([hidden])");
+  const handoverIssueText = await pageA.locator("#handover-issues").textContent();
+  assert(handoverIssueText.includes("机柜 03") && handoverIssueText.includes("温度偏高") && handoverIssueText.includes("异常"), "handover issue summary");
+  assertEqual(await pageA.locator("#handover-pending .summary-item").count(), 2, "handover pending count");
+  await shot(pageA, "09-handover-after-first-sync.png");
+
+  // Confirm merge A -> B.
+  await upload(pageB, aHandoverPath);
+  await waitModal(pageB);
+  text = await modalText(pageB);
+  assert(text.includes("新增 0 项，变更 1 项"), "B preview A file counts: " + text);
+  await confirmModal(pageB);
+  await pageB.click('.nav-btn[data-route="list"]');
+  await pageB.waitForFunction(({ cardId }) => {
+    const title = document.querySelector(`#item-list .item[data-id="${cardId}"] .item-title`);
+    return title && title.textContent === "机柜 03";
+  }, { cardId: rack }, { timeout: 8000 });
+  await waitSaved(pageB);
+  await assertRowState(pageB, rack, { title: "机柜 03", badge: "! 异常", tag: "温度偏高" });
+  assertEqual(JSON.stringify(await countsOf(pageB)), JSON.stringify({ total: 3, checked: 1, issues: 1, pending: 2 }), "B counts after merge");
+
+  // Duplicate import does not duplicate counts or fields.
+  await upload(pageA, bHandoverPath);
+  await waitModal(pageA);
+  text = await modalText(pageA);
+  assert(text.includes("新增 0 项，变更 0 项"), "duplicate import preview zero changes: " + text);
+  await confirmModal(pageA);
+  await pageA.click('.nav-btn[data-route="list"]');
+  await pageA.waitForFunction(() => {
+    const node = document.querySelector("#save-status");
+    return node && node.dataset.state === "saved";
+  }, null, { timeout: 8000 });
+  assertEqual(JSON.stringify(await countsOf(pageA)), JSON.stringify({ total: 3, checked: 1, issues: 1, pending: 2 }), "A counts after duplicate import");
+  assertEqual(await pageA.locator("#item-list .item").count(), 3, "A no duplicate rows");
+
+  // Successor reviews abnormal -> normal on B; export status becomes stale until re-export.
+  await setStatus(pageB, rack, "ok");
+  await assertRowState(pageB, rack, { title: "机柜 03", badge: "✓ 正常", tag: "温度偏高" });
+  assertEqual(JSON.stringify(await countsOf(pageB)), JSON.stringify({ total: 3, checked: 1, issues: 0, pending: 2 }), "B counts after review");
+  await pageB.click('.nav-btn[data-route="handover"]');
+  await pageB.waitForSelector("#handover-view:not([hidden])");
+  const staleExportText = await pageB.locator("#handover-export-status").textContent();
+  assert(staleExportText.includes("之后有修改"), "export status stale after review edit: " + staleExportText);
+  assertEqual(await pageB.locator("#handover-issues .summary-item").count(), 0, "no handover issues after review");
+  assert(await pageB.locator("#handover-issues-empty").isVisible(), "empty issues message");
+  await shot(pageB, "10-handover-review-ok.png");
+  await exportFile(pageB, bReviewPath);
+
+  await upload(pageA, bReviewPath);
+  await waitModal(pageA);
+  text = await modalText(pageA);
+  assert(text.includes("新增 0 项，变更 1 项"), "A preview review file counts: " + text);
+  await confirmModal(pageA);
+  await pageA.click('.nav-btn[data-route="list"]');
+  await pageA.waitForFunction(({ cardId }) => {
+    const badge = document.querySelector(`#item-list .item[data-id="${cardId}"] .status-badge`);
+    const title = document.querySelector(`#item-list .item[data-id="${cardId}"] .item-title`);
+    return badge && badge.textContent === "✓ 正常" && title && title.textContent === "机柜 03";
+  }, { cardId: rack }, { timeout: 8000 });
+  await waitSaved(pageA);
+  await assertRowState(pageA, rack, { title: "机柜 03", badge: "✓ 正常", tag: "温度偏高" });
+  assertEqual(JSON.stringify(await countsOf(pageA)), JSON.stringify({ total: 3, checked: 1, issues: 0, pending: 2 }), "A counts after review merge");
+  await shot(pageA, "11-list-review-ok.png");
+
+  // Duplicate review file and stale pre-review file cannot undo review.
+  await upload(pageA, bReviewPath);
+  await waitModal(pageA);
+  text = await modalText(pageA);
+  assert(text.includes("新增 0 项，变更 0 项"), "duplicate review preview zero changes: " + text);
+  await confirmModal(pageA);
+  await upload(pageA, bHandoverPath);
+  await waitModal(pageA);
+  text = await modalText(pageA);
+  assert(text.includes("新增 0 项，变更 0 项"), "stale file preview zero changes: " + text);
+  await confirmModal(pageA);
+  await pageA.click('.nav-btn[data-route="list"]');
+  await pageA.waitForFunction(() => {
+    const node = document.querySelector("#save-status");
+    return node && node.dataset.state === "saved";
+  }, null, { timeout: 8000 });
+  await assertRowState(pageA, rack, { title: "机柜 03", badge: "✓ 正常", tag: "温度偏高" });
+  assertEqual(JSON.stringify(await countsOf(pageA)), JSON.stringify({ total: 3, checked: 1, issues: 0, pending: 2 }), "A counts after stale import");
+
+  // Wrong document rejection.
+  let { context: ctxC, page: pageC } = await launchProfile(profileC, base);
+  await createRound(pageC);
+  await exportFile(pageC, wrongDocPath);
+  await closeContext(ctxC);
+  await upload(pageA, wrongDocPath);
+  await pageA.waitForSelector('#message[data-kind="error"]:not([hidden])', { timeout: 8000 });
+  let errorText = (await pageA.locator("#message").textContent()) || "";
+  assert(errorText.includes("另一张巡检单"), "wrong document error: " + errorText);
+  assert(await pageA.locator("#modal").isHidden(), "wrong document rejected without preview modal");
+  assertEqual(JSON.stringify(await countsOf(pageA)), JSON.stringify({ total: 3, checked: 1, issues: 0, pending: 2 }), "A unchanged after wrong doc");
+
+  // Corrupt, unknown-status and empty-title files rejected without changing local record.
+  for (const [file, label, expected] of [
+    [corruptPath, "corrupt", "损坏"],
+    [invalidStatusPath, "invalid-status", "状态只能"],
+    [emptyTitlePath, "empty-title", "名称不能为空"],
+  ]) {
+    assert(fs.existsSync(file), "fixture missing: " + file + " (run tools/make_samples.sh)");
+    console.log("[r03] invalid file:", label);
+    await pageA.click('.nav-btn[data-route="home"]');
+    await upload(pageA, file);
+    try {
+      await pageA.waitForFunction((needle) => {
+        const node = document.querySelector("#message");
+        return node && !node.hidden && node.textContent.includes(needle);
+      }, expected, { timeout: 8000 });
+    } catch (error) {
+      const debugMessage = await pageA.locator("#message").evaluate((node) => ({
+        hidden: node.hidden,
+        text: node.textContent,
+        kind: node.dataset.kind || "",
+      }));
+      const debugModal = await pageA.locator("#modal").evaluate((node) => !node.hidden);
+      console.log("[r03] debug", label, JSON.stringify(debugMessage), "modalOpen=" + debugModal);
+      throw error;
+    }
+    errorText = (await pageA.locator("#message").textContent()) || "";
+    assert(errorText.includes(expected), "error message for " + label + ": " + errorText);
+    assert(await pageA.locator("#modal").isHidden(), label + " rejected without modal");
+    await pageA.click('.nav-btn[data-route="list"]');
+    await pageA.waitForSelector("#list-view:not([hidden])");
+    assertEqual(JSON.stringify(await countsOf(pageA)), JSON.stringify({ total: 3, checked: 1, issues: 0, pending: 2 }), "A counts unchanged after " + label);
+    await assertRowState(pageA, rack, { title: "机柜 03", badge: "✓ 正常", tag: "温度偏高" });
+  }
+
+  await pageA.click('.nav-btn[data-route="handover"]');
+  await pageA.waitForSelector("#handover-view:not([hidden])");
+  await shot(pageA, "12-handover-final.png");
+
+  await closeContext(ctxA);
+  await closeContext(ctxB);
+  testsRun += 1;
+  console.log("[r03] ok");
+}
+
+async function main() {
+  const args = process.argv.slice(2);
+  let only = "all";
+  for (let i = 0; i < args.length; i += 1) {
+    if (args[i] === "--screenshots") {
+      screenshotDir = path.resolve(args[i + 1]);
+      i += 1;
+    } else if (args[i] === "--only") {
+      only = args[i + 1];
+      i += 1;
+    }
+  }
+  const { server, port } = await startServer();
+  const base = `http://127.0.0.1:${port}/index.html`;
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "rounds-browser-"));
+  try {
+    if (only === "all" || only === "r02") await testR02(base, tmpDir);
+    if (only === "all" || only === "r03") await testR03(base, tmpDir);
+  } finally {
+    if (typeof server.closeAllConnections === "function") server.closeAllConnections();
+    await Promise.race([
+      new Promise((resolve) => server.close(resolve)),
+      new Promise((resolve) => setTimeout(resolve, 1000)),
+    ]);
+  }
+  console.log(`[ok] browser tests passed (${testsRun} scenarios), temp=${tmpDir}`);
+}
+
+main().catch((error) => {
+  console.error("[fail] browser test:", error && error.stack ? error.stack : error);
+  process.exit(1);
+});

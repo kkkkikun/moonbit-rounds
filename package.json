@@ -1,0 +1,15 @@
+{
+  "name": "moonbit-rounds",
+  "private": true,
+  "version": "0.1.0",
+  "description": "巡记 · MoonBit Rounds browser checks and web build helpers",
+  "license": "Apache-2.0",
+  "scripts": {
+    "build:web": "bash tools/build_web.sh",
+    "samples": "bash tools/make_samples.sh",
+    "test:browser": "node tools/browser_test.cjs"
+  },
+  "devDependencies": {
+    "playwright-core": "1.65.2"
+  }
+}

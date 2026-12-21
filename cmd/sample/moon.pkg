@@ -1,0 +1,8 @@
+import {
+  "kkkkikun/moonbit-crdt",
+  "moonbitlang/core/env",
+}
+
+supported_targets = "-all+native"
+
+pkgtype(kind: "executable")

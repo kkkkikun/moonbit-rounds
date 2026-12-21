@@ -1,0 +1,8 @@
+moonbit-crdt-board-snapshot
+version 1
+doc round-demo
+clock 0
+card Y@1
+title 1 0 Y 
+column 1 0 Y pending
+end

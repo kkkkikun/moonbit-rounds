@@ -1,0 +1,14 @@
+moonbit-crdt-board-snapshot
+version 1
+doc round-demo
+clock 3
+card alpha@1
+title 1 0 alpha 东门
+column 1 0 alpha pending
+card alpha@2
+title 2 0 alpha 机柜
+column 2 0 alpha pending
+card alpha@3
+title 3 0 alpha 备用电源
+column 3 0 alpha pending
+end
