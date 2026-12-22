@@ -11,9 +11,21 @@
   const KEY = "current";
   const LOCK_NAME = "rounds-record-current";
   const WRITER_KEY = "rounds.deviceWriter";
+  const GUIDE_KEY = "rounds.guideDismissed";
   const DEFAULT_ITEMS = ["东门", "机柜", "备用电源"];
   const STATUS_LABEL = { pending: "○ 待检", ok: "✓ 正常", issue: "! 异常" };
   const STATUS_TEXT = { pending: "待检", ok: "正常", issue: "异常" };
+  // The offline copy's state, in words.  `ready` is only ever set from the
+  // service worker's answer about what is in its cache.
+  const OFFLINE_LABEL = {
+    pending: "检测中",
+    preparing: "准备中",
+    ready: "已就绪",
+    failed: "失败",
+    unsupported: "不可用",
+  };
+  const OFFLINE_ACTIVATE_TIMEOUT_MS = 20000;
+  const OFFLINE_STATUS_TIMEOUT_MS = 5000;
   const ERROR_TEXT = {
     invalid_record: "本机记录无法读取",
     invalid_status: "状态只能是待检、正常或异常",
@@ -50,9 +62,184 @@
   let writeQueue = Promise.resolve();
   let modalHandler = null;
   let previewBase = null;
+  let offlineState = { status: "pending", version: null, detail: "" };
+  let swRegistration = null;
+  // The version of the newest worker whose cache is complete, as announced
+  // by that worker.  It is the one in control, or one waiting for the pages
+  // on the previous version to close (they then differ).
+  let installedVersion = null;
 
   function $(id) {
     return document.getElementById(id);
+  }
+
+  // --- offline readiness and network status (R06) -------------------------
+  function renderStatusStrip() {
+    const online = navigator.onLine;
+    const network = $("network-value");
+    if (network) network.textContent = online ? "联网" : "离线";
+    const networkChip = $("chip-network");
+    if (networkChip) networkChip.dataset.state = online ? "online" : "offline";
+    const chip = $("chip-offline");
+    if (!chip) return;
+    chip.dataset.state = offlineState.status;
+    const value = $("offline-value");
+    value.textContent = OFFLINE_LABEL[offlineState.status] || offlineState.status;
+    if (offlineState.status === "ready" && offlineState.version !== null) {
+      value.textContent += "（缓存 v" + offlineState.version + "）";
+    }
+    let note = "";
+    if (offlineState.status === "failed") {
+      note = "离线资源准备失败：" + (offlineState.detail || "原因未知") +
+        "。联网时可以继续使用，但现在断网后将无法打开本页。";
+    } else if (offlineState.status === "unsupported") {
+      note = "此环境不支持离线缓存：联网时可以继续使用，断网后将无法打开本页。";
+    } else if (offlineState.status !== "ready") {
+      note = "离线资源尚未就绪：就绪之前断网将无法打开本页。";
+    } else if (!online) {
+      note = "当前离线：离线资源已就绪，本机记录照常保存到本机。";
+    } else if (installedVersion !== null && installedVersion !== String(offlineState.version)) {
+      note = "离线资源有新版本（缓存 v" + installedVersion + "）：关闭所有巡记页面后重新打开即生效，当前生效的是缓存 v" +
+        offlineState.version + "。";
+    }
+    const noteNode = $("offline-note");
+    noteNode.textContent = note;
+    noteNode.hidden = note === "";
+    noteNode.dataset.state = offlineState.status;
+    $("offline-retry").hidden = offlineState.status !== "failed";
+    document.body.dataset.offlineReady = offlineState.status;
+  }
+
+  function setOffline(status, version, detail) {
+    offlineState = { status: status, version: version, detail: detail || "" };
+    renderStatusStrip();
+  }
+
+  function errorText(error) {
+    return error && error.message ? error.message : String(error);
+  }
+
+  // Asks one worker what is really in its cache.
+  function askOfflineStatus(worker, timeoutMs) {
+    return new Promise((resolve) => {
+      if (!worker) {
+        resolve(null);
+        return;
+      }
+      const channel = new MessageChannel();
+      const timer = setTimeout(() => resolve(null), timeoutMs);
+      channel.port1.onmessage = (event) => {
+        clearTimeout(timer);
+        const data = event.data || {};
+        resolve(data.type === "offline-status" ? data : null);
+      };
+      worker.postMessage({ type: "offline-status" }, [channel.port2]);
+    });
+  }
+
+  // Resolves with the active worker; rejects with the reason when the
+  // installing worker gives up (an asset that failed to download) and no
+  // worker is in control, or when nothing activates in time.  A failed
+  // update leaves the previous version in control, and that one answers.
+  function waitForActiveWorker(registration, timeoutMs) {
+    return new Promise((resolve, reject) => {
+      let settled = false;
+      const timer = setTimeout(() => finish(new Error("Service Worker 安装超时")), timeoutMs);
+      function finish(value) {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        if (value instanceof Error) reject(value);
+        else resolve(value);
+      }
+      function check() {
+        const worker = registration.active || navigator.serviceWorker.controller;
+        if (worker) finish(worker);
+      }
+      function gaveUp() {
+        return !registration.active && !navigator.serviceWorker.controller;
+      }
+      function watch(worker) {
+        if (!worker) return;
+        if (worker.state === "redundant") {
+          if (gaveUp()) finish(new Error("Service Worker 安装失败（有离线资源未能下载）"));
+          return;
+        }
+        worker.addEventListener("statechange", () => {
+          if (worker.state === "activated") check();
+          else if (worker.state === "redundant" && gaveUp()) {
+            finish(new Error("Service Worker 安装失败（有离线资源未能下载）"));
+          }
+        });
+      }
+      watch(registration.installing);
+      registration.addEventListener("updatefound", () => watch(registration.installing));
+      check();
+    });
+  }
+
+  async function prepareOffline() {
+    if (!("serviceWorker" in navigator) ||
+        !(location.protocol === "http:" || location.protocol === "https:")) {
+      setOffline("unsupported", null, "");
+      return;
+    }
+    if (offlineState.status !== "ready") setOffline("preparing", null, "");
+    try {
+      // The worker in control answers first: what it has cached is the state
+      // right now, whatever looking for an update then does.
+      const controlling = navigator.serviceWorker.controller;
+      if (controlling) {
+        const current = await askOfflineStatus(controlling, OFFLINE_STATUS_TIMEOUT_MS);
+        if (current && current.ready) setOffline("ready", current.version, "");
+      }
+      swRegistration = await navigator.serviceWorker.register("./sw.js");
+      swRegistration.addEventListener("controllerchange", refreshOfflineStatus);
+      // A page served from the offline copy does not make the browser look
+      // for a new worker by itself; ask explicitly, so an update is found
+      // while online and the state shown follows the version in control.
+      swRegistration.update().catch(() => {});
+      const worker = await waitForActiveWorker(swRegistration, OFFLINE_ACTIVATE_TIMEOUT_MS);
+      const status = await askOfflineStatus(worker, OFFLINE_STATUS_TIMEOUT_MS);
+      if (!status) throw new Error("读不到离线资源状态");
+      if (!status.ready) throw new Error("缓存未写入：" + (status.missing || []).join("、"));
+      setOffline("ready", status.version, "");
+    } catch (error) {
+      setOffline("failed", null, errorText(error));
+    }
+  }
+
+  // A new worker took over (an update): re-read the state from it.  The
+  // announced version stays what it is: once the new worker is in control
+  // the two agree and the note about a waiting version goes away.
+  async function refreshOfflineStatus() {
+    const worker = (swRegistration && swRegistration.active) || navigator.serviceWorker.controller;
+    const status = await askOfflineStatus(worker, OFFLINE_STATUS_TIMEOUT_MS);
+    if (status && status.ready) setOffline("ready", status.version, "");
+    else setOffline("failed", status ? status.version : null,
+      status ? "缓存未写入：" + (status.missing || []).join("、") : "读不到离线资源状态");
+  }
+
+  function retryOffline() {
+    if (swRegistration) {
+      swRegistration.update().catch(() => {});
+    }
+    prepareOffline();
+  }
+
+  // --- first-run guide -------------------------------------------------------
+  function guideDismissed() {
+    try {
+      return localStorage.getItem(GUIDE_KEY) === "1";
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function renderGuide(hasDoc) {
+    const guide = $("first-run-guide");
+    if (!guide) return;
+    guide.hidden = hasDoc || guideDismissed();
   }
 
   function parseErr(text) {
@@ -518,6 +705,15 @@
     }
     const handoverExport = $("handover-export-status");
     if (handoverExport) handoverExport.textContent = exportText;
+    // The home page shows the same two facts side by side: saved on this
+    // device is one thing, a handover file handed over is another.
+    const homeExport = $("home-export-status");
+    if (homeExport) {
+      homeExport.textContent = "交班文件：" + exportText;
+      homeExport.dataset.state = lastExport.at &&
+        lastExport.record === savedRecord && savedRecord === currentRecord &&
+        saveState.status === "saved" ? "saved" : "pending";
+    }
     const exportBtn = $("export-btn");
     if (exportBtn) {
       exportBtn.disabled = !currentRecord || saveState.status !== "saved" ||
@@ -544,6 +740,7 @@
   function renderAll() {
     if (!core) return;
     const hasDoc = currentRecord !== "";
+    renderGuide(hasDoc);
     $("home-empty").hidden = hasDoc;
     $("home-current").hidden = !hasDoc;
     if (!hasDoc) {
@@ -901,6 +1098,29 @@
       if (handler) handler();
     });
     window.addEventListener("beforeunload", () => releaseLock());
+    $("offline-retry").addEventListener("click", retryOffline);
+    $("guide-dismiss").addEventListener("click", () => {
+      try {
+        localStorage.setItem(GUIDE_KEY, "1");
+      } catch (e) {}
+      renderGuide(currentRecord !== "");
+    });
+    window.addEventListener("online", renderStatusStrip);
+    window.addEventListener("offline", renderStatusStrip);
+    if (navigator.serviceWorker) {
+      // A worker announces its version once its cache is complete: for the
+      // very first install that is the version about to activate, for an
+      // update the version waiting for the pages on the old one.  The
+      // announcement may arrive before or after this page has asked the
+      // worker in control for its state, so it is only recorded here.
+      navigator.serviceWorker.addEventListener("message", (event) => {
+        const data = event.data;
+        if (data && data.type === "offline-installed") {
+          installedVersion = String(data.version);
+          renderStatusStrip();
+        }
+      });
+    }
   }
 
   async function init() {
@@ -911,9 +1131,8 @@
     }
     writer = getWriter();
     bindEvents();
-    if ("serviceWorker" in navigator && (location.protocol === "http:" || location.protocol === "https:")) {
-      navigator.serviceWorker.register("./sw.js").catch(() => {});
-    }
+    renderStatusStrip();
+    prepareOffline();
     try {
       db = await openDb();
       const stored = await loadStored();

@@ -1,6 +1,6 @@
-// End-to-end browser checks for 巡记 (R02/R03/R04/H01/H02/H06).
+// End-to-end browser checks for 巡记 (R02/R03/R04/H01/H02/H06/R06).
 // Runs Windows Node + installed Chrome via playwright-core; static server serves ./web.
-// Usage: node tools/browser_test.cjs [--screenshots <dir>] [--only r02|r03|h01|h02|h06]
+// Usage: node tools/browser_test.cjs [--screenshots <dir>] [--only r02|r03|h01|h02|h06|r06]
 
 "use strict";
 
@@ -32,6 +32,12 @@ const MIME = {
 let screenshotDir = null;
 let testsRun = 0;
 let swOverride = null;
+// R06 fault knobs for the static server: every file (and the worker script)
+// is answered after `assetDelayMs`, and the pathnames in `assetFailures` get
+// a 404 — what a weak network and a cache write that cannot complete look
+// like to the service worker.
+let assetDelayMs = 0;
+const assetFailures = new Set();
 
 function assert(condition, message) {
   if (!condition) {
@@ -79,18 +85,30 @@ function startServer() {
         res.end("forbidden");
         return;
       }
-      fs.readFile(file, (err, data) => {
-        if (err) {
-          res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });
-          res.end("not found");
+      const sendFile = () => {
+        if (assetFailures.has(pathname)) {
+          res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-cache" });
+          res.end("not found (injected)");
           return;
         }
-        res.writeHead(200, {
-          "Content-Type": MIME[path.extname(file)] || "application/octet-stream",
-          "Cache-Control": "no-cache",
+        fs.readFile(file, (err, data) => {
+          if (err) {
+            res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });
+            res.end("not found");
+            return;
+          }
+          res.writeHead(200, {
+            "Content-Type": MIME[path.extname(file)] || "application/octet-stream",
+            "Cache-Control": "no-cache",
+          });
+          res.end(data);
         });
-        res.end(data);
-      });
+      };
+      if (assetDelayMs > 0) {
+        setTimeout(sendFile, assetDelayMs);
+      } else {
+        sendFile();
+      }
     });
     server.on("error", reject);
     server.listen(0, "127.0.0.1", () => {
@@ -157,10 +175,10 @@ async function waitRowsEnabled(page) {
   }, null, { timeout: 8000 });
 }
 
-async function shot(page, name) {
+async function shot(page, name, fullPage = false) {
   if (!screenshotDir) return;
   fs.mkdirSync(screenshotDir, { recursive: true });
-  await page.screenshot({ path: path.join(screenshotDir, name), fullPage: false });
+  await page.screenshot({ path: path.join(screenshotDir, name), fullPage });
 }
 
 async function createRound(page) {
@@ -1152,6 +1170,272 @@ async function testH06(base, tmpDir) {
   console.log("[h06] ok");
 }
 
+async function statusOf(page) {
+  return await page.evaluate(() => {
+    const note = document.querySelector("#offline-note");
+    return {
+      ready: document.body.dataset.offlineReady,
+      network: document.querySelector("#chip-network").dataset.state,
+      networkText: document.querySelector("#network-value").textContent,
+      offlineText: document.querySelector("#offline-value").textContent,
+      note: note.hidden ? "" : note.textContent,
+      retryVisible: !document.querySelector("#offline-retry").hidden,
+      guideVisible: !document.querySelector("#first-run-guide").hidden,
+      saveText: document.querySelector("#home-save-status").textContent,
+      exportText: document.querySelector("#home-export-status").textContent,
+    };
+  });
+}
+
+async function waitOfflineState(page, state, timeout) {
+  await page.waitForFunction((wanted) => document.body.dataset.offlineReady === wanted,
+    state, { timeout: timeout || 20000 });
+}
+
+async function reopenReady(page) {
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await waitReady(page);
+}
+
+async function itemIds(page) {
+  return await page.evaluate(() =>
+    Array.from(document.querySelectorAll("#item-list .item")).map((node) => node.dataset.id));
+}
+
+async function goHome(page) {
+  await page.click('.nav-btn[data-route="home"]');
+  await page.waitForSelector("#home-view:not([hidden])");
+}
+
+// R06: first-run experience and offline readiness.  Every state the page
+// shows is checked against what the service worker really did: the cache
+// keys, a worker that could not install, and a delayed network.
+async function testR06(base, tmpDir) {
+  console.log("[r06] first-run guide, real offline readiness, network vs offline, save vs export, failure recovery");
+  const swSource = fs.readFileSync(path.join(WEB_DIR, "sw.js"), "utf8");
+  const match = swSource.match(/CACHE_NAME\s*=\s*"([^"]+)"/);
+  assert(match, "web/sw.js must declare CACHE_NAME");
+  const currentCache = match[1];
+  const currentVersion = currentCache.replace("moonbit-rounds-v", "");
+  const origin = new URL(base).origin;
+  const foreignRequests = [];
+
+  // 1. A first-time visitor sees how to start, and the offline state is the
+  //    worker's answer, not an assumption.
+  console.log("[r06] case 1: first load shows the guide and the real offline state");
+  const profile1 = path.join(tmpDir, "r06-first");
+  const first = await launchProfile(profile1, base);
+  const { context, page } = first;
+  context.on("request", (req) => {
+    if (!req.url().startsWith(origin)) foreignRequests.push(req.url());
+  });
+  await waitReady(page);
+  let state = await statusOf(page);
+  assert(state.guideVisible, "guide visible on the first visit");
+  const guideText = await page.locator("#first-run-guide").textContent();
+  for (const needle of ["新建巡检", "断网", "已就绪", "交班", "模拟数据", "明文"]) {
+    assert(guideText.includes(needle), "guide mentions " + needle);
+  }
+  assert(await page.locator("#new-round-btn").isVisible(), "guide does not cover the actions");
+  assertEqual(await page.locator("#feedback-link").getAttribute("href"),
+    "https://github.com/kkkkikun/moonbit-crdt/issues/46", "feedback link points at issue 46");
+  const notes = await page.locator(".home-notes").textContent();
+  assert(notes.includes("模拟数据") && notes.includes("明文") && notes.includes("真实巡检数据"),
+    "home notes: simulated data, plaintext files, no real data in feedback");
+  assert(state.ready === "preparing" || state.ready === "ready", "offline state right after load: " + state.ready);
+  assertEqual(state.networkText, "联网", "network chip online");
+  await waitOfflineState(page, "ready");
+  state = await statusOf(page);
+  assert(state.offlineText.includes("已就绪") && state.offlineText.includes("v" + currentVersion),
+    "offline ready text names the cache version: " + state.offlineText);
+  assertEqual(state.note, "", "no warning once ready and online");
+  assert(!state.retryVisible, "no retry button when ready");
+  const cacheKeys = await page.evaluate(() => caches.keys());
+  assert(cacheKeys.includes(currentCache), "current cache present: " + cacheKeys.join(","));
+  await shot(page, "13-first-run-ready.png");
+  await page.click("#guide-dismiss");
+  await page.waitForSelector("#first-run-guide", { state: "hidden" });
+  await reopenReady(page);
+  await waitOfflineState(page, "ready");
+  assert(await page.locator("#first-run-guide").isHidden(), "guide stays dismissed after reload");
+  assertEqual(foreignRequests.length, 0, "no request leaves the origin: " + foreignRequests.join(","));
+  // The foot of the home page: the notes on simulated data and plaintext
+  // files, and the feedback entry.
+  await page.locator("#feedback-link").scrollIntoViewIfNeeded();
+  await shot(page, "20-home-feedback.png");
+  // 2. Saved on this device and exported as a file are two different facts,
+  //    shown side by side on the home page.
+  console.log("[r06] case 2: local save and file export are two different facts");
+  await createRound(page);
+  const ids = await itemIds(page);
+  await setStatus(page, ids[0], "issue");
+  await goHome(page);
+  state = await statusOf(page);
+  assert(state.saveText.includes("已保存到本机"), "home shows saved locally: " + state.saveText);
+  assert(state.exportText.includes("尚未导出"), "home shows nothing exported: " + state.exportText);
+  assert(await page.locator("#first-run-guide").isHidden(), "guide hidden once a document exists");
+  await exportFile(page, path.join(tmpDir, "r06-export.rounds"));
+  await goHome(page);
+  state = await statusOf(page);
+  assert(state.exportText.includes("已导出") && !state.exportText.includes("尚未"),
+    "home shows the export: " + state.exportText);
+  await page.click("#continue-btn");
+  await waitList(page);
+  await setStatus(page, ids[1], "ok");
+  await goHome(page);
+  state = await statusOf(page);
+  assert(state.exportText.includes("之后有修改，需重新导出"),
+    "a change after the export asks for a new one: " + state.exportText);
+  await shot(page, "17-save-vs-export.png");
+
+  // 3. The network goes away while the offline copy is ready: two chips say
+  //    two different things, and the work continues — after a reload and
+  //    after the browser was closed and reopened.
+  console.log("[r06] case 3: network offline while offline resources are ready");
+  await context.setOffline(true);
+  await page.waitForFunction(() =>
+    document.querySelector("#chip-network").dataset.state === "offline", null, { timeout: 8000 });
+  state = await statusOf(page);
+  assertEqual(state.networkText, "离线", "network chip offline");
+  assert(state.ready === "ready" && state.offlineText.includes("已就绪"),
+    "offline readiness is a separate fact and stays ready: " + state.offlineText);
+  assert(state.note.includes("当前离线") && state.note.includes("已就绪"),
+    "note says offline but usable: " + state.note);
+  await reopenReady(page);
+  await waitOfflineState(page, "ready");
+  await page.click("#continue-btn");
+  await waitList(page);
+  await waitRowsEnabled(page);
+  await setStatus(page, ids[2], "ok");
+  await goHome(page);
+  const summary = await page.locator("#home-summary").textContent();
+  assert(summary.includes("已检 3/3") && summary.includes("异常 1"), "edits saved offline, counts right: " + summary);
+  await shot(page, "14-offline-ready.png");
+  await closeContext(context);
+  const reopened = await launchProfile(profile1, base, { offline: true });
+  await waitOfflineState(reopened.page, "ready");
+  assert(await reopened.page.locator("#first-run-guide").isHidden(), "no guide for a returning user");
+  await reopened.page.click("#continue-btn");
+  await waitList(reopened.page);
+  assertEqual(await reopened.page.locator("#count-checked").textContent(), "3", "record restored while offline");
+  await reopened.context.setOffline(false);
+  await reopened.page.waitForFunction(() =>
+    document.querySelector("#chip-network").dataset.state === "online", null, { timeout: 8000 });
+  await goHome(reopened.page);
+  await shot(reopened.page, "15-returning-user-record.png");
+  await closeContext(reopened.context);
+
+  // 4. A weak network: the state stays "preparing" for as long as the cache
+  //    is really being written — never a guessed or simulated progress.
+  console.log("[r06] case 4: slow network keeps preparing until the cache is written");
+  assetDelayMs = 2500;
+  const slow = await launchProfile(path.join(tmpDir, "r06-slow"), base);
+  try {
+    await waitReady(slow.page);
+    state = await statusOf(slow.page);
+    assertEqual(state.ready, "preparing", "slow network: still preparing right after the page is usable");
+    assert(state.offlineText.includes("准备中") && state.note.includes("尚未就绪"),
+      "preparing is said in words: " + state.offlineText + " / " + state.note);
+    assert(!state.retryVisible, "no retry while preparing");
+    await shot(slow.page, "18-offline-preparing.png");
+    await waitOfflineState(slow.page, "ready", 30000);
+    state = await statusOf(slow.page);
+    assert(state.offlineText.includes("已就绪") && state.note === "", "ready once the cache is complete");
+  } finally {
+    assetDelayMs = 0;
+    await closeContext(slow.context);
+  }
+
+  // 5. One asset fails to download: the install fails, the page says so with
+  //    the reason and a retry entry, keeps working online, and the retry
+  //    brings the state to ready.
+  console.log("[r06] case 5: a failed cache write is reported and can be retried");
+  assetFailures.add("/icon.svg");
+  const failing = await launchProfile(path.join(tmpDir, "r06-fail"), base);
+  try {
+    await waitReady(failing.page);
+    await waitOfflineState(failing.page, "failed");
+    state = await statusOf(failing.page);
+    assertEqual(state.offlineText, "失败", "offline failed");
+    assert(state.note.includes("离线资源准备失败") && state.note.includes("断网后将无法打开"),
+      "failure note: " + state.note);
+    assert(state.retryVisible, "retry entry visible");
+    assertEqual(state.networkText, "联网", "still online: being online is not being offline-ready");
+    await shot(failing.page, "16-offline-failed.png");
+    await createRound(failing.page);
+    const failedIds = await itemIds(failing.page);
+    assertEqual(failedIds.length, 3, "the app keeps working online");
+    assetFailures.delete("/icon.svg");
+    await goHome(failing.page);
+    await failing.page.click("#offline-retry");
+    await waitOfflineState(failing.page, "ready");
+    state = await statusOf(failing.page);
+    assert(state.offlineText.includes("已就绪") && !state.retryVisible && state.note === "",
+      "retry brings the state to ready: " + state.offlineText);
+    await failing.context.setOffline(true);
+    await reopenReady(failing.page);
+    await waitOfflineState(failing.page, "ready");
+    await failing.page.click("#continue-btn");
+    await waitList(failing.page);
+    assertEqual((await itemIds(failing.page)).length, 3, "offline reload works after the retry");
+  } finally {
+    assetFailures.delete("/icon.svg");
+    await closeContext(failing.context);
+  }
+
+  // 6. A new worker version: it installs next to the running one and waits
+  //    for the pages on the old version to close.  The open page keeps
+  //    showing the version in control and names the one waiting; a reopened
+  //    page runs on the new version, the old cache is gone, and an offline
+  //    reload works on it.
+  console.log("[r06] case 6: service worker update");
+  const nextVersion = String(Number(currentVersion) + 1);
+  const nextCache = "moonbit-rounds-v" + nextVersion;
+  const profile6 = path.join(tmpDir, "r06-update");
+  const updater = await launchProfile(profile6, base);
+  try {
+    await waitOfflineState(updater.page, "ready");
+    assert((await statusOf(updater.page)).offlineText.includes("v" + currentVersion), "version before the update");
+    swOverride = swSource.replace(currentCache, nextCache);
+    await reopenReady(updater.page);
+    await updater.page.waitForFunction((version) =>
+      (document.querySelector("#offline-note").textContent || "").includes("新版本") &&
+      document.querySelector("#offline-note").textContent.includes("v" + version),
+      nextVersion, { timeout: 30000 });
+    state = await statusOf(updater.page);
+    assert(state.offlineText.includes("v" + currentVersion), "the open page stays on the version in control: " + state.offlineText);
+    assert(state.note.includes("当前生效的是缓存 v" + currentVersion), "note names the running version: " + state.note);
+    await shot(updater.page, "19-update-waiting.png");
+    await closeContext(updater.context);
+    const after = await launchProfile(profile6, base);
+    try {
+      await waitOfflineState(after.page, "ready");
+      await after.page.waitForFunction((version) =>
+        document.querySelector("#offline-value").textContent.includes("v" + version),
+        nextVersion, { timeout: 20000 });
+      state = await statusOf(after.page);
+      assertEqual(state.note, "", "no pending-version note once it took over: " + state.note);
+      const keys = await after.page.evaluate(() => caches.keys());
+      assert(keys.includes(nextCache) && !keys.includes(currentCache),
+        "old cache replaced: " + keys.join(","));
+      await after.context.setOffline(true);
+      await reopenReady(after.page);
+      await waitOfflineState(after.page, "ready");
+      assert((await statusOf(after.page)).offlineText.includes("v" + nextVersion),
+        "page reopened offline runs on the new version");
+    } finally {
+      await closeContext(after.context);
+    }
+  } finally {
+    swOverride = null;
+    try { await updater.context.close(); } catch (e) {}
+  }
+
+  assertEqual(foreignRequests.length, 0, "no request leaves the origin in any case: " + foreignRequests.join(","));
+  testsRun += 1;
+  console.log("[r06] ok");
+}
+
 async function main() {
   const args = process.argv.slice(2);
   let only = "all";
@@ -1173,6 +1457,7 @@ async function main() {
     if (only === "all" || only === "h01") await testH01(base, tmpDir);
     if (only === "all" || only === "h02") await testH02(base, tmpDir);
     if (only === "all" || only === "h06") await testH06(base, tmpDir);
+    if (only === "all" || only === "r06") await testR06(base, tmpDir);
   } finally {
     if (typeof server.closeAllConnections === "function") server.closeAllConnections();
     await Promise.race([
