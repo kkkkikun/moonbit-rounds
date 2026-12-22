@@ -77,7 +77,7 @@ jobs:
         run: |
           git diff --exit-code -- samples/round-initial.rounds samples/invalid-status.rounds samples/empty-title.rounds
 
-      - name: Browser handover (offline, restart, two profiles, storage failure)
+      - name: Browser handover and first run (offline, restart, two profiles, storage failure, offline readiness)
         run: |
           export CHROME_PATH="${CHROME_PATH:-$(command -v google-chrome || command -v google-chrome-stable || command -v chromium || command -v chromium-browser || true)}"
           if [ -z "$CHROME_PATH" ]; then

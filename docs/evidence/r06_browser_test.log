@@ -1,0 +1,9 @@
+[r06] first-run guide, real offline readiness, network vs offline, save vs export, failure recovery
+[r06] case 1: first load shows the guide and the real offline state
+[r06] case 2: local save and file export are two different facts
+[r06] case 3: network offline while offline resources are ready
+[r06] case 4: slow network keeps preparing until the cache is written
+[r06] case 5: a failed cache write is reported and can be retried
+[r06] case 6: service worker update
+[r06] ok
+[ok] browser tests passed (1 scenarios), temp=C:\Users\kikun\AppData\Local\Temp\rounds-browser-SPhBch

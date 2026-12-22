@@ -52,12 +52,13 @@ bash tools/make_samples.sh
 
 ```sh
 node tools/browser_test.cjs --screenshots docs/screenshots
-# 或只跑离线巡检 / 双端交班 / 并发回归
+# 或只跑离线巡检 / 双端交班 / 并发回归 / 首次体验
 node tools/browser_test.cjs --only r02
 node tools/browser_test.cjs --only r03
 node tools/browser_test.cjs --only h01
 node tools/browser_test.cjs --only h02
 node tools/browser_test.cjs --only h06
+node tools/browser_test.cjs --only r06
 ```
 
 Windows 本机使用 `C:\Users\kikun\node_modules\playwright-core` 或 `npm install` 安装的 `playwright-core`，Chrome 默认路径 `C:/Program Files/Google/Chrome/Application/chrome.exe`。Linux CI 通过 `CHROME_PATH=$(command -v google-chrome)` 与 `npm install --no-save playwright-core@1.65.2` 运行同一脚本。
@@ -71,7 +72,14 @@ Windows 本机使用 `C:\Users\kikun\node_modules\playwright-core` 或 `npm inst
 5. 空白页并发新建、导入与新建竞争、旧标签页过期写入、持锁标签关闭后的锁恢复；
 6. Service Worker 只清理自身历史缓存、隔离其他同源应用缓存、版本升级与旧页面离线重载；
 7. 两台设备文件导出/导入预览/取消/确认、复查、重复导入、迟到旧文件；
-8. 损坏文件、未知状态、空标题、错误单号拒绝且本机记录不变。
+8. 损坏文件、未知状态、空标题、错误单号拒绝且本机记录不变；
+9. 首次体验（R06，`--only r06`，截图 13–19），每一步都对照 Service Worker 的真实结果：
+   - 用例 1 首次加载：三步引导可见、可跳过且重开后不再出现；「离线可用」从「准备中」变为「已就绪（缓存 vN）」，N 取自 `web/sw.js` 的 `CACHE_NAME`；整个过程中没有任何请求离开本站；
+   - 用例 2 本机保存与文件导出：首页分别显示「已保存到本机」与「交班文件：尚未导出 → 已导出 → 之后有修改，需重新导出」；
+   - 用例 3 断网但离线资源已就绪：「网络」显示离线，「离线可用」仍显示已就绪；刷新、关闭浏览器后离线重开都能继续巡检并保存；
+   - 用例 4 弱网（测试服务器把每个离线资源的响应延迟 2.5 秒）：状态保持「准备中」直到缓存真的写完，没有模拟进度；
+   - 用例 5 缓存失败（`/icon.svg` 返回 404）：安装整体失败，页面写明原因并给出「重试」；期间联网仍可新建巡检；重试后变为已就绪，断网刷新可用；
+   - 用例 6 Service Worker 更新（测试服务器改发下一版 `sw.js`）：新版本在旧版本旁安装并等待，页面继续显示当前生效的版本并写出等待中的版本；关闭页面后重开运行新版本，旧缓存被删除，断网重开仍可用。
 
 ## 干净副本验证
 
@@ -87,7 +95,7 @@ moon check && moon test && bash tools/build_web.sh && bash tools/make_samples.sh
 # node tools/browser_test.cjs --screenshots docs/screenshots
 ```
 
-GitHub Actions 工作流 `.github/workflows/ci.yml` 在只检出本仓库的 Ubuntu runner 上执行同样步骤：安装 MoonBit、Node 22 与 `playwright-core@1.65.2`，`moon check`，从公开 0.1.0 重新生成固定升级样本并校验字节，精确断言 `moon test` 7/7，重建网页包与合成样本并校验字节，检查 Chrome 路径后运行 5 个浏览器场景。
+GitHub Actions 工作流 `.github/workflows/ci.yml` 在只检出本仓库的 Ubuntu runner 上执行同样步骤：安装 MoonBit、Node 22 与 `playwright-core@1.65.2`，`moon check`，从公开 0.1.0 重新生成固定升级样本并校验字节，精确断言 `moon test` 7/7，重建网页包与合成样本并校验字节，检查 Chrome 路径后运行 6 个浏览器场景（原五组加首次体验 `r06`）。
 
 ## 跨版本迁移验证
 
