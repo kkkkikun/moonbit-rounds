@@ -72,3 +72,31 @@
 **缺口与说明**：① 以上是模拟数据的自动化验证，尚无真人试用反馈；② 真机上 Service Worker 的更新时机由浏览器决定，测试用本地服务器替换 `sw.js` 模拟新版本，覆盖了「安装并等待」「关闭后接管」两个状态，未覆盖浏览器自动检查更新的 24 小时节流；③ 首页的「离线可用」在 `file://` 等不支持 Service Worker 的环境显示「不可用」，这一分支没有自动化用例。
 
 **接续记录（2026-12-22）**：R06-1..9 全部实测完成。代码与测试提交 `5a867b5`（`Task: R06`），本记录、复现步骤、截图与日志随后单独提交。分支 `feat/r06-first-run-offline` 只有本地提交，未推送、未合并、未更新线上站点，未向外部人员发送消息。下一条可执行动作：负责人独立验收后决定是否合并与部署。外部依赖：真人试用反馈（Issue #46）。MoonBit 侧的 G04/G05 见上游仓库的阶段性报告。
+
+## R06-A 巡记更新生命周期
+
+启动记录（2026-12-24，分支同上，基线 `f6f54a2`；公开依赖保持 Mooncakes `kkkkikun/moonbit-crdt@0.2.0`）。高级规划者验收时发现 `web/sw.js` 的 `install` 仍无条件调用 `self.skipWaiting()`，并给出决定：**首次安装正常启用；已有旧版本页面打开时，新版本等待；全部旧页面关闭后，新版本再接管；不得强制刷新正在编辑的页面。** 输入：`web/sw.js`、`web/host.js`、`tools/browser_test.cjs`。预期可观察结果：`active`、`waiting`、`controller` 与缓存版本在每个阶段都与上述决定一致，实现、注释、产品文案与自动化测试说的是同一件事。
+
+缺陷复现（修复前，`f6f54a2` 的 `web/sw.js`）：两个旧版本标签页开着时发布新版本，新 worker 安装后立即被 `skipWaiting()` 激活，`activate` 随即删掉旧页面正在使用的缓存——`registration.waiting` 始终为 `null`。这与页面文案“关闭所有巡记页面后重新打开即生效”相反；原用例 6 只是在接管完成前碰巧读到了旧状态，从未检查 `active` / `waiting` / `controller`。失败输出 `docs/evidence/r06a_before_fix.log`：`tab a: the new version is installed and waiting expected "installed" got null`。
+
+实施记录（2026-12-24，Windows 11，Node v22.21.0，Google Chrome 159.0.8154.113，playwright-core 1.65.2，moon 0.1.20261126）。
+
+- **实现**（`web/sw.js`）：去掉 `self.skipWaiting()`。首次安装时没有在控制的 worker，浏览器随即激活；更新时新 worker 安装后等待，最后一个旧页面关闭时浏览器激活它，`activate` 再清理自身的旧缓存（其他同源应用的缓存照旧保留）。`install` 完成时仍向作用域内的每个页面公告版本；实测等待中的 worker 也会应答 `offline-status`（原注释说它不应答，是错的）。缓存版本升到 `moonbit-rounds-v6`，新版本写自己的缓存，不碰正在使用的那一份。
+- **宿主**（`web/host.js`）：等待时的提示改为“离线资源有新版本（缓存 v7）：当前页面继续使用缓存 v6，不会被刷新；关闭所有巡记页面后重新打开即生效。”；页面就绪后向 `registration.waiting` 直接询问版本（`noteWaitingVersion`），更新等待期间才打开的页面没收到安装公告，也能看到这条提示。宿主没有任何刷新页面的代码。
+- **自动化**（`tools/browser_test.cjs`）：新增场景 `r06a`（`--only r06a`，同一 Chrome 配置的真实多标签页）；原用例 `r06` 6 与 `h06` 3 改为按新生命周期断言 `active` / `waiting` / `controller`。全量套件由 6 个场景变为 7 个，CI 命令不变。
+- 文档：本节、[docs/REPRODUCE.md](docs/REPRODUCE.md)「浏览器端到端检查」第 9–10 条、README「第一次打开」。
+
+逐项实测（`node tools/browser_test.cjs --only r06a` → `[r06a] ok`，日志 [docs/evidence/r06a_after_fix.log](docs/evidence/r06a_after_fix.log)）：
+
+- [x] **R06-A-1 首次安装立即启用**（用例 1）：`registration.active` 为 `activated`，`waiting` 为 `null`，页面由这个 worker 控制，应答版本 v6。
+- [x] **R06-A-2 两个旧版本标签页时新版本等待**（用例 2、3）：标签 A 新建巡检，标签 B 同一配置打开；测试服务器改发 v7 的 `sw.js` 并 `registration.update()`。两个标签读到的都是 `active` = v6（`activated`）、`waiting` = v7（`installed`）、由 `active` 控制、控制方应答 v6、缓存里 v6 与 v7 并存；页面显示“已就绪（缓存 v6）”与上面的提示。保持打开 4 秒后状态不变：没有 `controllerchange`，页面里的标记还在（没有被刷新）。
+- [x] **R06-A-3 关闭其中一个，另一个仍能编辑并保存**（用例 4）：关闭 B，A 仍由 v6 控制，v7 仍在等待；A 改名「机柜 03」、标为异常、加标签「温度偏高」，每一步都等到“已保存到本机”，期间没有接管也没有刷新。
+- [x] **R06-A-4 全部关闭后重新打开，新版本启用**（用例 5）：关闭 A 后约 1.1 秒，从运行中的 worker 读到 v7 已是 `active`（`activated`）、`waiting` 为 `null`，v6 的 worker 不再运行；随后打开的页面由 v7 控制，缓存只剩 v7 与其他应用的缓存，预置的 `other-app-cache` 及其内容原样保留，没有等待提示。截图 21（两个标签页等待中）、22（新版本生效）。
+- [x] **R06-A-5 断网刷新后保存内容正确恢复**（用例 6）：断网刷新，页面仍是“已就绪（缓存 v7）”；单号与本机身份不变，3 项都在，「机柜 03 · 异常 · 温度偏高」与另一项“正常”都在，计数“已检 2/3 · 异常 1 · 待检 1”。
+- [x] **R06-A-6 新版本安装失败时旧版本仍可使用**（用例 7）：v7 的资源清单里放一个不存在的文件，`addAll` 整体失败。`waiting` 与 `installing` 都为 `null`，v6 仍是 `active` 并控制页面，页面仍是“已就绪（缓存 v6）”，不显示失败也没有重试按钮，没有等待提示；继续标记并保存，断网刷新后仍在 v6 上恢复。
+- [x] **R06-A-7 其他入口的文案与行为一致**：等待期间新打开的页面也运行在旧版本上并显示同一条提示（用例 3b）；刷新最后一个旧页面不算“关闭”，页面回到旧版本、照常可用并再次看到提示（用例 4b）；从旧 v2 Service Worker 升级时同样先等待，旧页面关闭后接管，断网打开的页面由新版本提供且文档还在（`h06` 用例 3）。
+- [x] **R06-A-8 验证**：`node tools/browser_test.cjs --screenshots docs/screenshots` 七个场景全部通过（`browser tests passed (7 scenarios)`，日志 [docs/evidence/r06a_full_suite.log](docs/evidence/r06a_full_suite.log)）；`moon check`、`moon test` 7/7、固定样本 `SHA256SUMS`、`bash tools/build_web.sh` 与 `bash tools/make_samples.sh` 通过，`web/rounds_core.js`、样本与依赖均无变化（[docs/evidence/r06a_checks.txt](docs/evidence/r06a_checks.txt)）。截图 01–22 重拍（16、18 两张与之前逐字节相同），新增 21、22。没有任何请求离开本站源。
+
+**缺口与说明**：① 刷新（而不是关闭后重新打开）最后一个旧页面时仍是旧版本——这是浏览器生命周期的行为，提示文案写明要“关闭所有巡记页面后重新打开”；② 最后一个旧页面关闭后的极短瞬间（毫秒级）打开新页面，仍可能由旧版本提供，实测出现过一次；这样的页面会显示等待提示，关闭后重开即可切换，自动化里改为先读到接管完成再打开；③ 真机上浏览器自动检查更新的时机（约 24 小时节流）仍由测试服务器的 `registration.update()` 模拟；④ 以上都是模拟数据的自动化验证，尚无真人试用反馈。
+
+**接续记录（2026-12-24）**：R06-A-1..8 实测完成，代码、测试、文档、截图与日志为本地提交（`Task: R06`），未推送、未合并、未更新线上站点，未向外部人员发送消息。下一条可执行动作：高级规划者验收。外部依赖不变（真人试用反馈 Issue #46）。

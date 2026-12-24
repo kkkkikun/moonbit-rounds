@@ -52,13 +52,14 @@ bash tools/make_samples.sh
 
 ```sh
 node tools/browser_test.cjs --screenshots docs/screenshots
-# 或只跑离线巡检 / 双端交班 / 并发回归 / 首次体验
+# 或只跑离线巡检 / 双端交班 / 并发回归 / 首次体验 / 更新生命周期
 node tools/browser_test.cjs --only r02
 node tools/browser_test.cjs --only r03
 node tools/browser_test.cjs --only h01
 node tools/browser_test.cjs --only h02
 node tools/browser_test.cjs --only h06
 node tools/browser_test.cjs --only r06
+node tools/browser_test.cjs --only r06a
 ```
 
 Windows 本机使用 `C:\Users\kikun\node_modules\playwright-core` 或 `npm install` 安装的 `playwright-core`，Chrome 默认路径 `C:/Program Files/Google/Chrome/Application/chrome.exe`。Linux CI 通过 `CHROME_PATH=$(command -v google-chrome)` 与 `npm install --no-save playwright-core@1.65.2` 运行同一脚本。
@@ -70,7 +71,7 @@ Windows 本机使用 `C:\Users\kikun\node_modules\playwright-core` 或 `npm inst
 3. 模拟 IndexedDB 写入失败（`?failstorage=1`/`?failstorage=2`）不得显示已保存，可重试及重启恢复；
 4. 单一 `current` 记录的记录范围锁：同配置其他空白/已有标签页只读，无 Web Locks 时过期写入被拒绝；
 5. 空白页并发新建、导入与新建竞争、旧标签页过期写入、持锁标签关闭后的锁恢复；
-6. Service Worker 只清理自身历史缓存、隔离其他同源应用缓存、版本升级与旧页面离线重载；
+6. Service Worker 只清理自身历史缓存、隔离其他同源应用缓存、版本升级时先等待旧页面、关闭后接管与断网打开（`h06`）；
 7. 两台设备文件导出/导入预览/取消/确认、复查、重复导入、迟到旧文件；
 8. 损坏文件、未知状态、空标题、错误单号拒绝且本机记录不变；
 9. 首次体验（R06，`--only r06`，截图 13–19），每一步都对照 Service Worker 的真实结果：
@@ -79,7 +80,15 @@ Windows 本机使用 `C:\Users\kikun\node_modules\playwright-core` 或 `npm inst
    - 用例 3 断网但离线资源已就绪：「网络」显示离线，「离线可用」仍显示已就绪；刷新、关闭浏览器后离线重开都能继续巡检并保存；
    - 用例 4 弱网（测试服务器把每个离线资源的响应延迟 2.5 秒）：状态保持「准备中」直到缓存真的写完，没有模拟进度；
    - 用例 5 缓存失败（`/icon.svg` 返回 404）：安装整体失败，页面写明原因并给出「重试」；期间联网仍可新建巡检；重试后变为已就绪，断网刷新可用；
-   - 用例 6 Service Worker 更新（测试服务器改发下一版 `sw.js`）：新版本在旧版本旁安装并等待，页面继续显示当前生效的版本并写出等待中的版本；关闭页面后重开运行新版本，旧缓存被删除，断网重开仍可用。
+   - 用例 6 Service Worker 更新（测试服务器改发下一版 `sw.js`）：新版本安装后等待，`active` 仍是旧版本、页面仍由它控制且没有被刷新，页面写出等待中的版本；关闭页面后重开运行新版本，旧缓存被删除，断网重开仍可用。
+10. 更新生命周期（R06-A，`--only r06a`，截图 21–22）：同一个 Chrome 配置里的真实多标签页，每一步都读取 `registration` 的 `active` / `waiting` / 控制页面的 worker 与缓存名：
+    - 用例 1 首次安装：立即 `activated` 并控制页面，没有等待中的 worker；
+    - 用例 2–3 两个旧版本标签页打开时发布新版本：两个标签都是 `active` = 旧版本、`waiting` = 新版本（`installed`）、由 `active` 控制，新旧缓存并存，页面显示“已就绪（缓存 v6）”与“关闭所有巡记页面后重新打开即生效”的提示；保持打开 4 秒，没有 `controllerchange`，页面没有被刷新；
+    - 用例 3b 等待期间新打开的页面也运行在旧版本上并显示同一条提示；
+    - 用例 4、4b 关闭其中一个标签页后，另一个继续改名、标异常、加标签并保存；刷新最后一个旧页面不算关闭，页面回到旧版本并再次看到提示；
+    - 用例 5–6 最后一个标签页关闭后新版本成为 `active`（`waiting` 为 `null`），随后打开的页面由它控制，旧缓存被删除、其他应用的缓存原样保留；断网刷新后单号、身份、条目与字段都恢复；
+    - 用例 7 新版本的资源缺失而安装失败：旧版本仍是 `active` 并控制页面，页面仍是“已就绪”，编辑保存与断网刷新照常。
+    修复这一缺陷前的失败输出见 `docs/evidence/r06a_before_fix.log`，修复后见 `r06a_after_fix.log`，全量见 `r06a_full_suite.log`。
 
 ## 干净副本验证
 
@@ -95,7 +104,7 @@ moon check && moon test && bash tools/build_web.sh && bash tools/make_samples.sh
 # node tools/browser_test.cjs --screenshots docs/screenshots
 ```
 
-GitHub Actions 工作流 `.github/workflows/ci.yml` 在只检出本仓库的 Ubuntu runner 上执行同样步骤：安装 MoonBit、Node 22 与 `playwright-core@1.65.2`，`moon check`，从公开 0.1.0 重新生成固定升级样本并校验字节，精确断言 `moon test` 7/7，重建网页包与合成样本并校验字节，检查 Chrome 路径后运行 6 个浏览器场景（原五组加首次体验 `r06`）。
+GitHub Actions 工作流 `.github/workflows/ci.yml` 在只检出本仓库的 Ubuntu runner 上执行同样步骤：安装 MoonBit、Node 22 与 `playwright-core@1.65.2`，`moon check`，从公开 0.1.0 重新生成固定升级样本并校验字节，精确断言 `moon test` 7/7，重建网页包与合成样本并校验字节，检查 Chrome 路径后运行 7 个浏览器场景（原五组、首次体验 `r06` 与更新生命周期 `r06a`）。
 
 ## 跨版本迁移验证
 
