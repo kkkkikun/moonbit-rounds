@@ -64,9 +64,11 @@
   let previewBase = null;
   let offlineState = { status: "pending", version: null, detail: "" };
   let swRegistration = null;
-  // The version of the newest worker whose cache is complete, as announced
-  // by that worker.  It is the one in control, or one waiting for the pages
-  // on the previous version to close (they then differ).
+  // The version of the newest worker whose cache is complete: announced by
+  // that worker when its install finishes, or read from the waiting worker by
+  // a page opened later.  While pages on the previous version are open the
+  // new worker waits and the two differ; once the last page on the old
+  // version is closed the new one takes over and they agree again.
   let installedVersion = null;
 
   function $(id) {
@@ -99,8 +101,8 @@
     } else if (!online) {
       note = "当前离线：离线资源已就绪，本机记录照常保存到本机。";
     } else if (installedVersion !== null && installedVersion !== String(offlineState.version)) {
-      note = "离线资源有新版本（缓存 v" + installedVersion + "）：关闭所有巡记页面后重新打开即生效，当前生效的是缓存 v" +
-        offlineState.version + "。";
+      note = "离线资源有新版本（缓存 v" + installedVersion + "）：当前页面继续使用缓存 v" +
+        offlineState.version + "，不会被刷新；关闭所有巡记页面后重新打开即生效。";
     }
     const noteNode = $("offline-note");
     noteNode.textContent = note;
@@ -204,13 +206,31 @@
       if (!status) throw new Error("读不到离线资源状态");
       if (!status.ready) throw new Error("缓存未写入：" + (status.missing || []).join("、"));
       setOffline("ready", status.version, "");
+      await noteWaitingVersion();
     } catch (error) {
       setOffline("failed", null, errorText(error));
     }
   }
 
-  // A new worker took over (an update): re-read the state from it.  The
-  // announced version stays what it is: once the new worker is in control
+  // A newer version may be complete and waiting for the pages on the old one
+  // (R06-A).  Pages that were open when it installed heard its announcement;
+  // a page opened later asks the waiting worker directly, so it also learns
+  // that it runs on the old version.  Nothing here refreshes the page: it
+  // keeps the version it started with until it is closed, and the new
+  // version takes over once the last page on the old one is gone.
+  async function noteWaitingVersion() {
+    const waiting = swRegistration && swRegistration.waiting;
+    if (!waiting) return;
+    const status = await askOfflineStatus(waiting, OFFLINE_STATUS_TIMEOUT_MS);
+    if (status && status.ready) {
+      installedVersion = String(status.version);
+      renderStatusStrip();
+    }
+  }
+
+  // The worker in control changed — the first install claiming this page, or
+  // a new version that took over once no page on the old one was left.  The
+  // state is re-read from the worker in control; once it is the new version
   // the two agree and the note about a waiting version goes away.
   async function refreshOfflineStatus() {
     const worker = (swRegistration && swRegistration.active) || navigator.serviceWorker.controller;

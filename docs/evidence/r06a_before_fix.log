@@ -1,0 +1,7 @@
+[r06a] update lifecycle: first install, a waiting update with two tabs, takeover after the last tab, a failed update
+[r06a] case 1: first install activates while the page is open
+[r06a] case 2: with two tabs open, the new version installs and waits
+[fail] browser test: Error: assertion failed: tab a: the new version is installed and waiting expected "installed" got null
+    at assertEqual (\\wsl.localhost\Ubuntu-22.04\home\kikun\Competition\moonbit-rounds\tools\browser_test.cjs:50:11)
+    at testR06Update (\\wsl.localhost\Ubuntu-22.04\home\kikun\Competition\moonbit-rounds\tools\browser_test.cjs:1586:7)
+    at async main (\\wsl.localhost\Ubuntu-22.04\home\kikun\Competition\moonbit-rounds\tools\browser_test.cjs:1771:44)

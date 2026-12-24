@@ -1,6 +1,16 @@
 // 巡记 offline assets.  The page never assumes this worker is ready: it asks
 // for `offline-status` and gets an answer computed from the cache each time.
-const CACHE_NAME = "moonbit-rounds-v5";
+//
+// Update lifecycle (R06-A):
+//   * a first install activates at once — nothing is in control yet, so
+//     there is no page to protect;
+//   * an update installs next to the running version and waits for as long
+//     as a page on the previous version is open: that page keeps its worker,
+//     its cache and its code, and is never reloaded;
+//   * once the last page on the previous version is closed, the browser
+//     activates the waiting version; `activate` below then removes the old
+//     cache.  A page opened after that runs the new version.
+const CACHE_NAME = "moonbit-rounds-v6";
 const CACHE_VERSION = CACHE_NAME.slice("moonbit-rounds-v".length);
 const INDEX_URL = new URL("./index.html", self.location).href;
 const ASSETS = [
@@ -38,13 +48,14 @@ async function offlineStatus() {
 self.addEventListener("install", (event) => {
   // `addAll` is all-or-nothing: one asset that fails to download fails the
   // whole install, and the page reports that instead of a partial copy.
-  // An update installs next to the running version; Chrome lets it take over
-  // once the pages on the previous version are closed, and the page says
-  // which version is in control and which one is waiting.  A waiting worker
-  // does not answer messages, so the version is announced here, as soon as
-  // the cache is complete.  The open pages are controlled by the previous
-  // version, so they are only listed with `includeUncontrolled`.
-  self.skipWaiting();
+  //
+  // No `skipWaiting()` here.  It would let the new version take over — and
+  // `activate` would drop the old cache — while pages are still running on
+  // the previous version.  The version is announced here, as soon as the
+  // cache is complete, so the pages that are already open hear about it;
+  // they are controlled by the previous version, so they are only listed
+  // with `includeUncontrolled`.  A page opened later asks the waiting worker
+  // directly: `offline-status` is answered in every state.
   event.waitUntil(
     caches.open(CACHE_NAME)
       .then((cache) => cache.addAll(ASSETS))
@@ -57,6 +68,10 @@ self.addEventListener("install", (event) => {
   );
 });
 
+// Runs when this version starts serving: right after a first install, or —
+// for an update — once the last page on the previous version is closed.  The
+// old cache is no longer in use then.  Only this app's own versioned caches
+// are removed; another app on the same origin keeps its caches.
 self.addEventListener("activate", (event) => {
   event.waitUntil(
     caches.keys().then((keys) =>

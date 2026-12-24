@@ -1,0 +1,23 @@
+# R06-A checks (2026-12-24, WSL Ubuntu 22.04, moon 0.1.20261126)
+$ moon tree | grep moonbit-crdt
+└─ kkkkikun/moonbit-crdt -> kkkkikun/moonbit-crdt@0.2.0
+$ moon check
+Finished. moon: no work to do
+rc=0
+$ moon test
+Total tests: 7, passed: 7, failed: 0.
+$ (cd samples/upgrade/0.1.0 && sha256sum -c SHA256SUMS)
+local_record.txt: OK
+snapshot.txt: OK
+rc=0
+$ bash tools/build_web.sh
+  kkkkikun/moonbit-rounds/cmd/web  js  /home/kikun/Competition/moonbit-rounds/_build/js/debug/build/cmd/web/web.js
+built web/rounds_core.js
+rc=0
+$ bash tools/make_samples.sh
+generated samples/*.rounds
+rc=0
+$ git diff --stat -- web/rounds_core.js '*.mbt' samples moon.mod
+(empty above: no MoonBit source, generated core script, sample or dependency changed)
+$ node --check web/sw.js && node --check web/host.js && node --check tools/browser_test.cjs
+ok

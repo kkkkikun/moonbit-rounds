@@ -1,6 +1,6 @@
-// End-to-end browser checks for 巡记 (R02/R03/R04/H01/H02/H06/R06).
+// End-to-end browser checks for 巡记 (R02/R03/R04/H01/H02/H06/R06/R06-A).
 // Runs Windows Node + installed Chrome via playwright-core; static server serves ./web.
-// Usage: node tools/browser_test.cjs [--screenshots <dir>] [--only r02|r03|h01|h02|h06|r06]
+// Usage: node tools/browser_test.cjs [--screenshots <dir>] [--only r02|r03|h01|h02|h06|r06|r06a]
 
 "use strict";
 
@@ -1103,9 +1103,12 @@ async function testH06(base, tmpDir) {
   await closeContext(ctx2);
 
   // 3. Upgrade from the previous v2 service worker to the current one while a
-  // page is open: foreign cache stays, old owned cache is replaced, and the
-  // old page can reload offline using the new cache/app data.
-  console.log("[h06] case 3: version upgrade and old page offline reload");
+  //    page is open.  R06-A: the new version installs and waits — the open
+  //    page keeps its v2 worker and cache, and another app's cache stays.
+  //    When the last page on v2 is closed the new version takes over, the
+  //    old owned cache is replaced, and a page opened then — offline — still
+  //    has the document.
+  console.log("[h06] case 3: version upgrade waits for the old page, then serves the next page offline");
   const profile3 = path.join(tmpDir, "h06-upgrade");
   swOverride = LEGACY_SW_V2;
   let ctx3;
@@ -1121,43 +1124,62 @@ async function testH06(base, tmpDir) {
       await foreign.put("/foreign-marker", new Response("other-app-data"));
     });
     swOverride = null;
-    const changed = await page.evaluate(async () => {
+    const installing = await page.evaluate(async () => {
       const reg = await navigator.serviceWorker.getRegistration();
       if (!reg) return false;
-      const changedPromise = new Promise((resolve) => {
+      const found = new Promise((resolve) => {
         const timer = setTimeout(() => resolve(false), 10000);
-        navigator.serviceWorker.addEventListener("controllerchange", () => {
+        reg.addEventListener("updatefound", () => {
           clearTimeout(timer);
           resolve(true);
         }, { once: true });
       });
       await reg.update();
-      return await changedPromise;
+      return await found;
     });
-    assert(changed, "new service worker took control after update");
-    await page.evaluate(async (current) => {
-      const deadline = Date.now() + 10000;
-      while (Date.now() < deadline) {
-        const keys = await caches.keys();
-        if (keys.includes(current) && !keys.includes("moonbit-rounds-v2")) return true;
-        await new Promise((resolve) => setTimeout(resolve, 50));
-      }
-      throw new Error("cache keys did not settle: " + (await caches.keys()).join(","));
-    }, currentCache);
+    assert(installing, "the browser found the new service worker version");
+    await waitWaitingInstalled(page);
+    const whileOpen = await page.evaluate(async () => {
+      const reg = await navigator.serviceWorker.getRegistration();
+      return {
+        active: reg.active && reg.active.state,
+        waiting: reg.waiting && reg.waiting.state,
+        controlled: !!navigator.serviceWorker.controller,
+        controlledByActive: !!navigator.serviceWorker.controller &&
+          navigator.serviceWorker.controller === reg.active,
+        keys: await caches.keys(),
+      };
+    });
+    assertEqual(whileOpen.active, "activated", "the v2 worker is still the active one");
+    assertEqual(whileOpen.waiting, "installed", "the new worker is installed and waits");
+    assert(whileOpen.controlledByActive, "the open page is still controlled by the v2 worker");
+    assert(whileOpen.keys.includes("moonbit-rounds-v2"), "the cache in use is still there: " + whileOpen.keys.join(","));
+    assert(whileOpen.keys.includes(currentCache), "the new cache is written next to it: " + whileOpen.keys.join(","));
+    assert(whileOpen.keys.includes("other-app-cache"), "foreign cache preserved while the update waits: " + whileOpen.keys.join(","));
+    // The page is closed — the last one on v2 — with the browser offline.
+    // The new version takes over and serves the page opened next.
+    await context.setOffline(true);
+    await page.close();
+    await waitTakeover(context, currentCache, 10000);
+    page = await context.newPage();
+    await page.goto(base, { waitUntil: "domcontentloaded" });
+    await waitReady(page);
+    await waitOfflineState(page, "ready");
     const keys3 = await page.evaluate(() => caches.keys());
     assert(keys3.includes("other-app-cache"), "foreign cache preserved after upgrade: " + keys3.join(","));
     assert(!keys3.includes("moonbit-rounds-v2") || currentCache === "moonbit-rounds-v2",
       "old owned v2 cache removed after upgrade: " + keys3.join(","));
     assert(keys3.includes(currentCache), "new versioned cache present: " + currentCache);
-    await page.evaluate(() => navigator.serviceWorker.ready);
-    await context.setOffline(true);
-    await page.reload({ waitUntil: "domcontentloaded" });
-    await waitReady(page);
+    const serving = await controllerStatusOf(page);
+    assertEqual(serving && serving.version, currentCache.replace("moonbit-rounds-v", ""),
+      "the page opened after the takeover is served by the new version");
+    const openedStatus = await statusOf(page);
+    assert(!openedStatus.note.includes("新版本"), "no pending-version note once the new version took over: " + openedStatus.note);
     await page.click("#continue-btn");
     await waitList(page);
     await waitRowsEnabled(page);
-    assertEqual(await docOf(page), doc, "old page reload offline keeps doc");
-    assertEqual(await page.locator("#item-list .item").count(), 3, "old page reload offline keeps items");
+    assertEqual(await docOf(page), doc, "the document is there after the upgrade, offline");
+    assertEqual(await page.locator("#item-list .item").count(), 3, "the items are there after the upgrade, offline");
     await closeContext(ctx3);
   } finally {
     swOverride = null;
@@ -1384,10 +1406,11 @@ async function testR06(base, tmpDir) {
   }
 
   // 6. A new worker version: it installs next to the running one and waits
-  //    for the pages on the old version to close.  The open page keeps
-  //    showing the version in control and names the one waiting; a reopened
-  //    page runs on the new version, the old cache is gone, and an offline
-  //    reload works on it.
+  //    for the pages on the old version to close (R06-A).  The open page
+  //    keeps the worker in control, is not reloaded, and names the version
+  //    waiting; a reopened page runs on the new version, the old cache is
+  //    gone, and an offline reload works on it.  (The full lifecycle with
+  //    two tabs is `--only r06a`.)
   console.log("[r06] case 6: service worker update");
   const nextVersion = String(Number(currentVersion) + 1);
   const nextCache = "moonbit-rounds-v" + nextVersion;
@@ -1398,13 +1421,22 @@ async function testR06(base, tmpDir) {
     assert((await statusOf(updater.page)).offlineText.includes("v" + currentVersion), "version before the update");
     swOverride = swSource.replace(currentCache, nextCache);
     await reopenReady(updater.page);
+    await watchPage(updater.page, "kept");
     await updater.page.waitForFunction((version) =>
       (document.querySelector("#offline-note").textContent || "").includes("新版本") &&
       document.querySelector("#offline-note").textContent.includes("v" + version),
       nextVersion, { timeout: 30000 });
     state = await statusOf(updater.page);
     assert(state.offlineText.includes("v" + currentVersion), "the open page stays on the version in control: " + state.offlineText);
-    assert(state.note.includes("当前生效的是缓存 v" + currentVersion), "note names the running version: " + state.note);
+    assert(state.note.includes("继续使用缓存 v" + currentVersion) && state.note.includes("关闭所有巡记页面后重新打开"),
+      "note names the running version and how the new one takes effect: " + state.note);
+    const waiting = await workerStateOf(updater.page);
+    assertEqual(waiting.waiting, "installed", "the new version is installed and waits");
+    assertEqual(waiting.active, "activated", "the old version is still the active worker");
+    assert(waiting.controlledByActive, "the page is still controlled by the old worker");
+    assertEqual(waiting.controllerChanges, 0, "the worker in control did not change while the page was open");
+    assertEqual(waiting.marker, "kept", "the page was not reloaded");
+    assertEqual((await controllerStatusOf(updater.page)).version, currentVersion, "the worker in control is the old version");
     await shot(updater.page, "19-update-waiting.png");
     await closeContext(updater.context);
     const after = await launchProfile(profile6, base);
@@ -1436,6 +1468,439 @@ async function testR06(base, tmpDir) {
   console.log("[r06] ok");
 }
 
+// --- R06-A: the update lifecycle --------------------------------------------
+// What the browser really holds for a page: the registration's workers, the
+// worker in control, the cache names, and whether this document is still the
+// one the user was looking at.
+async function workerStateOf(page) {
+  return await page.evaluate(async () => {
+    const reg = await navigator.serviceWorker.getRegistration();
+    const controller = navigator.serviceWorker.controller;
+    return {
+      active: reg && reg.active ? reg.active.state : null,
+      waiting: reg && reg.waiting ? reg.waiting.state : null,
+      installing: reg && reg.installing ? reg.installing.state : null,
+      controlled: !!controller,
+      // Served by the registration's active worker — not by none.
+      controlledByActive: !!controller && !!reg && !!reg.active && controller === reg.active,
+      cacheKeys: (await caches.keys()).sort(),
+      controllerChanges: window.__roundsControllerChanges || 0,
+      marker: window.__roundsMarker || null,
+    };
+  });
+}
+
+// Asks the worker in control which cache version it serves from.  A waiting
+// worker answers nothing, so this is the version the page really runs on.
+async function controllerStatusOf(page) {
+  return await page.evaluate(() => new Promise((resolve) => {
+    const worker = navigator.serviceWorker.controller;
+    if (!worker) {
+      resolve(null);
+      return;
+    }
+    const channel = new MessageChannel();
+    const timer = setTimeout(() => resolve(null), 3000);
+    channel.port1.onmessage = (event) => {
+      clearTimeout(timer);
+      const data = event.data || {};
+      resolve(data.type === "offline-status" ? data : null);
+    };
+    worker.postMessage({ type: "offline-status" }, [channel.port2]);
+  }));
+}
+
+// Resolves once the registration holds a worker that finished installing and
+// is waiting for the pages on the old version.  (The wait is a promise inside
+// the page: a `waitForFunction` predicate must be synchronous — an async one
+// returns a promise, which reads as true at once.)
+async function waitWaitingInstalled(page) {
+  const seen = await page.evaluate(() => new Promise((resolve) => {
+    const deadline = setTimeout(() => resolve(false), 30000);
+    async function poll() {
+      const reg = await navigator.serviceWorker.getRegistration();
+      if (reg && reg.waiting && reg.waiting.state === "installed") {
+        clearTimeout(deadline);
+        resolve(true);
+        return;
+      }
+      setTimeout(poll, 50);
+    }
+    poll();
+  }));
+  assert(seen, "the new worker finished installing and waits");
+}
+
+// Counts the changes of the worker in control and plants a marker that only
+// survives while this document stays the one the user is working in.
+async function watchPage(page, label) {
+  await page.evaluate((value) => {
+    window.__roundsControllerChanges = 0;
+    window.__roundsMarker = value;
+    navigator.serviceWorker.addEventListener("controllerchange", () => {
+      window.__roundsControllerChanges += 1;
+    });
+  }, label);
+}
+
+// Asks the browser to look for a new worker version; resolves once it has
+// found one and started installing it.
+async function publishUpdate(page) {
+  const found = await page.evaluate(async () => {
+    const reg = await navigator.serviceWorker.getRegistration();
+    if (!reg) throw new Error("no service worker registration");
+    const found = new Promise((resolve) => {
+      const timer = setTimeout(() => resolve(false), 10000);
+      reg.addEventListener("updatefound", () => {
+        clearTimeout(timer);
+        resolve(true);
+      }, { once: true });
+    });
+    await reg.update();
+    return await found;
+  });
+  assert(found, "the browser found the new worker version and started installing it");
+}
+
+async function waitWorkerSettled(page) {
+  const seen = await page.evaluate(() => new Promise((resolve) => {
+    // The install may fail within milliseconds: wait until the installing
+    // worker has been seen, then until it is gone.
+    let seen = false;
+    const deadline = setTimeout(() => resolve(false), 30000);
+    async function poll() {
+      const reg = await navigator.serviceWorker.getRegistration();
+      if (reg && reg.installing) seen = true;
+      if (seen && reg && !reg.installing) {
+        clearTimeout(deadline);
+        resolve(true);
+        return;
+      }
+      setTimeout(poll, 50);
+    }
+    poll();
+  }));
+  assert(seen, "the installing worker came and went");
+}
+
+// After the last page on the old version closed, asks the running workers
+// which of them the registration holds: resolves once the new cache version
+// is the active worker and nothing waits any more.  (A page cannot be opened
+// to read this — any page would be a client of whichever version is active.)
+async function waitTakeover(context, nextCache, timeoutMs) {
+  const deadline = Date.now() + timeoutMs;
+  let last = null;
+  while (Date.now() < deadline) {
+    const views = [];
+    for (const worker of context.serviceWorkers()) {
+      try {
+        views.push(await worker.evaluate(() => ({
+          cache: CACHE_NAME,
+          state: self.serviceWorker.state,
+          isActive: self.registration.active === self.serviceWorker,
+          waiting: self.registration.waiting ? self.registration.waiting.state : null,
+        })));
+      } catch (e) {
+        // A worker that stops while it is asked: the next poll reads again.
+      }
+    }
+    last = views;
+    if (views.some((view) => view.cache === nextCache && view.isActive && view.state === "activated" && view.waiting === null)) {
+      return views;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  throw new Error("the new version did not take over after the last page closed: " + JSON.stringify(last));
+}
+
+// R06-A: the update lifecycle, with real tabs of one Chrome.  A first install
+// activates at once.  An update found while pages are open on the old version
+// installs and waits: those pages keep the worker, the cache and the code
+// they started with, are never reloaded, and keep saving.  The new version
+// takes over only once the last page on the old one is closed; a page opened
+// after that runs it, the old cache is gone, another app's cache is not.  A
+// new version that cannot install leaves the old version in service.
+async function testR06Update(base, tmpDir) {
+  console.log("[r06a] update lifecycle: first install, a waiting update with two tabs, takeover after the last tab, a failed update");
+  const swSource = fs.readFileSync(path.join(WEB_DIR, "sw.js"), "utf8");
+  const match = swSource.match(/CACHE_NAME\s*=\s*"([^"]+)"/);
+  assert(match, "web/sw.js must declare CACHE_NAME");
+  const currentCache = match[1];
+  const currentVersion = currentCache.replace("moonbit-rounds-v", "");
+  const nextVersion = String(Number(currentVersion) + 1);
+  const nextCache = "moonbit-rounds-v" + nextVersion;
+  const origin = new URL(base).origin;
+  const foreignRequests = [];
+  swOverride = null;
+  const lifecycle = await launchProfile(path.join(tmpDir, "r06a-lifecycle"), base);
+  const context = lifecycle.context;
+  let pageA = lifecycle.page;
+  let pageB = null;
+  let pageC = null;
+  context.on("request", (req) => {
+    if (!req.url().startsWith(origin)) foreignRequests.push(req.url());
+  });
+  try {
+    // 1. First install: nothing is in control yet, so it activates at once.
+    console.log("[r06a] case 1: first install activates while the page is open");
+    await waitOfflineState(pageA, "ready");
+    let workers = await workerStateOf(pageA);
+    assertEqual(workers.active, "activated", "first install: an activated worker");
+    assertEqual(workers.waiting, null, "first install: nothing waits");
+    assert(workers.controlledByActive, "first install: the page is controlled by the activated worker");
+    let status = await controllerStatusOf(pageA);
+    assert(status && status.ready, "first install: the worker in control answers ready");
+    assertEqual(status.version, currentVersion, "first install: the version in control");
+    await createRound(pageA);
+    const ids = await itemIds(pageA);
+    const doc = await docOf(pageA);
+    const writer = await writerOf(pageA);
+    // A cache that belongs to another app on this origin.
+    await pageA.evaluate(async () => {
+      const other = await caches.open("other-app-cache");
+      await other.put("/foreign-marker", new Response("other-app-data"));
+    });
+    await watchPage(pageA, "tab-a");
+
+    // 2. Two tabs on the old version; the new version is published.
+    console.log("[r06a] case 2: with two tabs open, the new version installs and waits");
+    pageB = await context.newPage();
+    await pageB.goto(base, { waitUntil: "domcontentloaded" });
+    await waitReady(pageB);
+    await waitOfflineState(pageB, "ready");
+    await watchPage(pageB, "tab-b");
+    swOverride = swSource.replace(currentCache, nextCache);
+    await publishUpdate(pageA);
+    for (const page of [pageA, pageB]) {
+      await page.waitForFunction((version) => {
+        const note = document.querySelector("#offline-note").textContent || "";
+        return note.includes("新版本") && note.includes("v" + version);
+      }, nextVersion, { timeout: 30000 });
+    }
+    // active, waiting, controller and cache versions, read on both tabs.
+    for (const [page, label] of [[pageA, "tab a"], [pageB, "tab b"]]) {
+      workers = await workerStateOf(page);
+      assertEqual(workers.waiting, "installed", label + ": the new version is installed and waiting");
+      assertEqual(workers.installing, null, label + ": the install is complete");
+      assertEqual(workers.active, "activated", label + ": the old version is still the active worker");
+      assert(workers.controlledByActive, label + ": the page is still controlled by the old worker");
+      status = await controllerStatusOf(page);
+      assertEqual(status && status.version, currentVersion, label + ": the worker in control is the old version");
+      assertEqual(status && status.ready, true, label + ": the old version is offline-ready");
+      assert(workers.cacheKeys.includes(currentCache), label + ": the cache in use is still there: " + workers.cacheKeys.join(","));
+      assert(workers.cacheKeys.includes(nextCache), label + ": the new cache is written next to it: " + workers.cacheKeys.join(","));
+      const shown = await statusOf(page);
+      assertEqual(shown.ready, "ready", label + ": still ready");
+      assert(shown.offlineText.includes("v" + currentVersion), label + ": shows the version in effect: " + shown.offlineText);
+      assert(shown.note.includes("新版本") && shown.note.includes("缓存 v" + nextVersion) &&
+        shown.note.includes("继续使用缓存 v" + currentVersion),
+        label + ": the note names the waiting and the running version: " + shown.note);
+      assert(shown.note.includes("不会被刷新") && shown.note.includes("关闭所有巡记页面后重新打开"),
+        label + ": the note says the page stays as it is and how the new version takes effect: " + shown.note);
+      assert(!shown.retryVisible, label + ": nothing to retry");
+    }
+
+    // 3. Left open for a while: nothing moves.  No takeover, no reload, no
+    //    change of the worker in control.
+    console.log("[r06a] case 3: left open, the waiting state is stable");
+    await new Promise((resolve) => setTimeout(resolve, 4000));
+    for (const [page, label] of [[pageA, "tab a"], [pageB, "tab b"]]) {
+      workers = await workerStateOf(page);
+      assertEqual(workers.waiting, "installed", label + ": the new version still waits");
+      assertEqual(workers.active, "activated", label + ": the old version is still active");
+      assert(workers.controlledByActive, label + ": still controlled by the old worker");
+      assertEqual(workers.controllerChanges, 0, label + ": the worker in control did not change while the page was open");
+      assertEqual(workers.marker, label === "tab a" ? "tab-a" : "tab-b", label + ": the page was not reloaded");
+      assertEqual((await statusOf(page)).ready, "ready", label + ": still ready after waiting");
+    }
+    await goHome(pageA);
+    await shot(pageA, "21-update-waiting-two-tabs.png");
+
+    // A page opened while the update waits missed the announcement; it still
+    // runs on the old version and must say so.
+    console.log("[r06a] case 3b: a page opened during the wait also runs on the old version and says so");
+    const late = await context.newPage();
+    try {
+      await late.goto(base, { waitUntil: "domcontentloaded" });
+      await waitReady(late);
+      await waitOfflineState(late, "ready");
+      await late.waitForFunction((version) => {
+        const note = document.querySelector("#offline-note").textContent || "";
+        return note.includes("新版本") && note.includes("v" + version);
+      }, nextVersion, { timeout: 10000 });
+      workers = await workerStateOf(late);
+      assertEqual(workers.active, "activated", "page opened during the wait: the old version is the active worker");
+      assertEqual(workers.waiting, "installed", "page opened during the wait: the new version still waits");
+      assert(workers.controlledByActive, "page opened during the wait: controlled by the old worker");
+      status = await controllerStatusOf(late);
+      assertEqual(status && status.version, currentVersion, "page opened during the wait: runs on the old version");
+    } finally {
+      await late.close();
+    }
+    workers = await workerStateOf(pageA);
+    assertEqual(workers.waiting, "installed", "the new version still waits with two old pages left");
+
+    // 4. One tab closes: the other keeps working — it edits and saves on
+    //    the old version, and the new one still waits.
+    console.log("[r06a] case 4: one tab closed, the other still edits and saves");
+    await pageB.close();
+    pageB = null;
+    workers = await workerStateOf(pageA);
+    assertEqual(workers.waiting, "installed", "the new version waits while one page on the old version is open");
+    assertEqual((await context.pages()).length, 1, "one tab left");
+    await pageA.click("#continue-btn");
+    await waitList(pageA);
+    await waitRowsEnabled(pageA);
+    await renameItem(pageA, ids[0], "机柜 03");
+    await setStatus(pageA, ids[0], "issue");
+    await addTag(pageA, ids[0], "温度偏高");
+    workers = await workerStateOf(pageA);
+    assertEqual(workers.waiting, "installed", "still waiting after the edits");
+    assertEqual(workers.controllerChanges, 0, "the editing page was not taken over");
+    assertEqual(workers.marker, "tab-a", "the editing page was not reloaded");
+
+    // Refreshing the last old page is not closing it: the page comes back on
+    // the old version, ready and usable, and is told again that a newer
+    // version waits.  Only closing the page lets the new version take over.
+    console.log("[r06a] case 4b: refreshing the last old page keeps it on the old version");
+    await reopenReady(pageA);
+    await waitOfflineState(pageA, "ready");
+    await pageA.waitForFunction((version) => {
+      const note = document.querySelector("#offline-note").textContent || "";
+      return note.includes("新版本") && note.includes("v" + version);
+    }, nextVersion, { timeout: 10000 });
+    workers = await workerStateOf(pageA);
+    assertEqual(workers.active, "activated", "after a refresh the old version is still the active worker");
+    assertEqual(workers.waiting, "installed", "after a refresh the new version still waits");
+    assert(workers.controlledByActive, "after a refresh the page is controlled by the old worker");
+    assertEqual((await controllerStatusOf(pageA)).version, currentVersion, "after a refresh the page runs on the old version");
+    await watchPage(pageA, "tab-a-refreshed");
+    await pageA.click("#continue-btn");
+    await waitList(pageA);
+    await waitRowsEnabled(pageA);
+    await setStatus(pageA, ids[1], "ok");
+    workers = await workerStateOf(pageA);
+    assertEqual(workers.waiting, "installed", "the new version still waits after the refresh and the edit");
+    assertEqual(workers.controllerChanges, 0, "the refreshed page was not taken over while it was used");
+    assertEqual(workers.marker, "tab-a-refreshed", "the refreshed page was not reloaded again");
+
+    // 5. The last tab closes: the new version takes over.  A page opened
+    //    after that runs it; the old cache is gone, the other app's is not.
+    console.log("[r06a] case 5: after the last tab closes, the new version takes over");
+    await pageA.close();
+    pageA = null;
+    const closedAt = Date.now();
+    const views = await waitTakeover(context, nextCache, 10000);
+    console.log("[r06a] the new version is the active worker " + (Date.now() - closedAt) + " ms after the last tab closed");
+    assert(views.every((view) => view.cache === nextCache), "only the new version is running: " + JSON.stringify(views));
+    assert(views.every((view) => view.isActive && view.state === "activated" && view.waiting === null),
+      "active is the new version and nothing waits, read from the worker itself: " + JSON.stringify(views));
+    pageC = await context.newPage();
+    await pageC.goto(base, { waitUntil: "domcontentloaded" });
+    await waitReady(pageC);
+    await pageC.waitForFunction((version) =>
+      document.querySelector("#offline-value").textContent.includes("v" + version),
+    nextVersion, { timeout: 20000 });
+    workers = await workerStateOf(pageC);
+    assertEqual(workers.active, "activated", "an activated worker after the takeover");
+    assertEqual(workers.waiting, null, "nothing waits after the takeover");
+    assertEqual(workers.installing, null, "nothing installs after the takeover");
+    assert(workers.controlledByActive, "the new page is controlled by the new worker");
+    status = await controllerStatusOf(pageC);
+    assertEqual(status && status.version, nextVersion, "the worker in control is the new version");
+    assertEqual(status && status.ready, true, "the new version is offline-ready");
+    assert(workers.cacheKeys.includes(nextCache) && !workers.cacheKeys.includes(currentCache),
+      "the old cache is gone, the new one is there: " + workers.cacheKeys.join(","));
+    assert(workers.cacheKeys.includes("other-app-cache"), "another app's cache survives the takeover: " + workers.cacheKeys.join(","));
+    const foreign = await pageC.evaluate(async () => {
+      const other = await caches.open("other-app-cache");
+      const hit = await other.match("/foreign-marker");
+      return hit ? await hit.text() : null;
+    });
+    assertEqual(foreign, "other-app-data", "another app's cache content is intact");
+    const settled = await statusOf(pageC);
+    assertEqual(settled.note, "", "no pending-version note once the new version is in effect: " + settled.note);
+    assert(!settled.retryVisible, "nothing to retry after the takeover");
+    await shot(pageC, "22-update-applied.png");
+
+    // 6. Offline, on the new version: a reload brings back what was saved.
+    console.log("[r06a] case 6: offline reload on the new version restores the saved work");
+    await context.setOffline(true);
+    await reopenReady(pageC);
+    await waitOfflineState(pageC, "ready");
+    assert((await statusOf(pageC)).offlineText.includes("v" + nextVersion), "offline reload runs on the new version");
+    await pageC.click("#continue-btn");
+    await waitList(pageC);
+    await waitRowsEnabled(pageC);
+    assertEqual(await docOf(pageC), doc, "the document is the one that was being edited");
+    assertEqual(await writerOf(pageC), writer, "the writer identity is unchanged");
+    assertEqual((await itemIds(pageC)).length, 3, "all items restored");
+    await assertRowState(pageC, ids[0], { title: "机柜 03", badge: "! 异常", tag: "温度偏高" });
+    await assertRowState(pageC, ids[1], { badge: "✓ 正常" });
+    const counts = await countsOf(pageC);
+    assertEqual(counts.total, 3, "total after reload");
+    assertEqual(counts.checked, 2, "checked after reload");
+    assertEqual(counts.issues, 1, "issues after reload");
+    assertEqual(counts.pending, 1, "pending after reload");
+    await context.setOffline(false);
+  } finally {
+    swOverride = null;
+    try { await context.close(); } catch (e) {}
+  }
+
+  // 7. A new version that cannot install (one of its assets is missing):
+  //    the old version stays in service, the page is not told it failed, and
+  //    it keeps working online and offline.
+  console.log("[r06a] case 7: a new version that cannot install leaves the old version in service");
+  swOverride = null;
+  const failedUpdate = await launchProfile(path.join(tmpDir, "r06a-failed-update"), base);
+  try {
+    await waitOfflineState(failedUpdate.page, "ready");
+    await createRound(failedUpdate.page);
+    const failedIds = await itemIds(failedUpdate.page);
+    const failedDoc = await docOf(failedUpdate.page);
+    await watchPage(failedUpdate.page, "kept");
+    swOverride = swSource.replace(currentCache, nextCache)
+      .replace('"./manifest.webmanifest",', '"./manifest.webmanifest",\n  "./missing-asset.svg",');
+    await publishUpdate(failedUpdate.page);
+    await waitWorkerSettled(failedUpdate.page);
+    const failedWorkers = await workerStateOf(failedUpdate.page);
+    assertEqual(failedWorkers.installing, null, "the failed install is over");
+    assertEqual(failedWorkers.waiting, null, "a version that cannot install does not wait");
+    assertEqual(failedWorkers.active, "activated", "the old version is still the active worker");
+    assert(failedWorkers.controlledByActive, "the page is still controlled by the old worker");
+    assertEqual(failedWorkers.controllerChanges, 0, "the worker in control did not change");
+    assertEqual(failedWorkers.marker, "kept", "the page was not reloaded");
+    const failedStatus = await controllerStatusOf(failedUpdate.page);
+    assertEqual(failedStatus && failedStatus.version, currentVersion, "the worker in control is still the old version");
+    assertEqual(failedStatus && failedStatus.ready, true, "the old version is still offline-ready");
+    assert(failedWorkers.cacheKeys.includes(currentCache), "the cache in use is still there: " + failedWorkers.cacheKeys.join(","));
+    const afterFailure = await statusOf(failedUpdate.page);
+    assertEqual(afterFailure.ready, "ready", "a failed update is not a failed offline copy: " + afterFailure.ready);
+    assert(afterFailure.offlineText.includes("v" + currentVersion), "still on the old version: " + afterFailure.offlineText);
+    assertEqual(afterFailure.note, "", "no pending-version note for a version that never installed: " + afterFailure.note);
+    assert(!afterFailure.retryVisible, "nothing to retry: the offline copy is intact");
+    await setStatus(failedUpdate.page, failedIds[1], "ok");
+    await failedUpdate.context.setOffline(true);
+    await reopenReady(failedUpdate.page);
+    await waitOfflineState(failedUpdate.page, "ready");
+    assert((await statusOf(failedUpdate.page)).offlineText.includes("v" + currentVersion),
+      "offline reload still runs on the old version");
+    await failedUpdate.page.click("#continue-btn");
+    await waitList(failedUpdate.page);
+    await waitRowsEnabled(failedUpdate.page);
+    assertEqual(await docOf(failedUpdate.page), failedDoc, "the document survives the failed update");
+    await assertRowState(failedUpdate.page, failedIds[1], { badge: "✓ 正常" });
+  } finally {
+    swOverride = null;
+    await closeContext(failedUpdate.context);
+  }
+
+  assertEqual(foreignRequests.length, 0, "no request leaves the origin in any case: " + foreignRequests.join(","));
+  testsRun += 1;
+  console.log("[r06a] ok");
+}
+
 async function main() {
   const args = process.argv.slice(2);
   let only = "all";
@@ -1458,6 +1923,7 @@ async function main() {
     if (only === "all" || only === "h02") await testH02(base, tmpDir);
     if (only === "all" || only === "h06") await testH06(base, tmpDir);
     if (only === "all" || only === "r06") await testR06(base, tmpDir);
+    if (only === "all" || only === "r06a") await testR06Update(base, tmpDir);
   } finally {
     if (typeof server.closeAllConnections === "function") server.closeAllConnections();
     await Promise.race([
