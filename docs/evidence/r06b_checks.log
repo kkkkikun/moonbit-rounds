@@ -1,0 +1,194 @@
+=== R06-B deployment artifacts and historical evidence (2026-12-24 23:56 UTC) ===
+tree: feat/r06-first-run-offline @ 4796630 + this change (uncommitted while the check ran)
+=== toolchain ===
+moon 0.1.20261126 (ccd306a 2026-11-26) ~/.moon/bin/moon
+Python 3.10.12
+rc=0
+
+--- 1. the historical manifest: which commit and artifacts it describes ---
+=== history of docs/evidence/artifacts.sha256 ===
+4bdf050 2026-12-21 ci: 完善干净环境依赖、样本复现与浏览器交班检查
+fe28c1e 2026-12-21 docs(ci): 补齐干净复现、截图与升级缺口记录
+rc=0
+=== dependency and web/rounds_core.js at each of those commits, and now ===
+fe28c1e  dependency=moonbit-crdt@0.1.0  web/rounds_core.js=cafd81b2df3921ae59bd774d745855ae937ae483fce811614349694abc9935c7
+4bdf050  dependency=moonbit-crdt@0.1.0  web/rounds_core.js=cafd81b2df3921ae59bd774d745855ae937ae483fce811614349694abc9935c7
+239171a  dependency=moonbit-crdt@0.2.0  web/rounds_core.js=38f63b01f76c75968ad8b190c25d6d7efbeaa88c8fa9d887cb5ade26a645320b
+HEAD  dependency=moonbit-crdt@0.2.0  web/rounds_core.js=38f63b01f76c75968ad8b190c25d6d7efbeaa88c8fa9d887cb5ade26a645320b
+rc=0
+the manifest bytes have not changed since 4bdf050: yes
+=== historical manifest against its own commit 4bdf050 (git archive, clean directory) ===
+samples/upgrade/0.1.0/snapshot.txt: OK
+samples/upgrade/0.1.0/local_record.txt: OK
+samples/empty-title.rounds: OK
+samples/invalid-status.rounds: OK
+samples/round-initial.rounds: OK
+web/rounds_core.js: OK
+rc=0
+=== historical manifest against the current tree (expected to fail on web/rounds_core.js only; the file is left as recorded) ===
+samples/upgrade/0.1.0/snapshot.txt: OK
+samples/upgrade/0.1.0/local_record.txt: OK
+samples/empty-title.rounds: OK
+samples/invalid-status.rounds: OK
+samples/round-initial.rounds: OK
+web/rounds_core.js: FAILED
+sha256sum: WARNING: 1 computed checksum did NOT match
+rc=1
+
+--- 2. current deployment candidate ---
+=== files a Pages deploy of web/ publishes ===
+web/app.css
+web/host.js
+web/icon.svg
+web/index.html
+web/manifest.webmanifest
+web/rounds_core.js
+web/sw.js
+rc=0
+=== deploy_manifest.sh (working tree) ===
+wrote deploy/artifacts.sha256 (7 files)
+rc=0
+=== deploy/artifacts.sha256 ===
+489230ccb194b632f017d0e0f1b2d882112b1665ba55bdbd0b740ee67aea9935  web/app.css
+56dd66807708d751054232b949d1160a635c1526cefe9d0e9aa3c26acd22677b  web/host.js
+fca68bc638e02f1ed2b514eededfec107b4f8a32d67b1d812d40b2f61f1a92f3  web/icon.svg
+20dd39b8157e8a7f80518bda9e179f06553fe06eea48cacbd3e0393061542647  web/index.html
+8822655bf5c61f54be7dbd6acd935e9ef7f5dc8f3cec0efe690753b7de0240a9  web/manifest.webmanifest
+38f63b01f76c75968ad8b190c25d6d7efbeaa88c8fa9d887cb5ade26a645320b  web/rounds_core.js
+b5b4b124a44fa6d38eab4e5b70b4d8459ec8c8da3f49976b424b67aa2cf672d5  web/sw.js
+rc=0
+=== deploy_manifest.sh again into another file, compared byte for byte ===
+identical
+rc=0
+
+--- 3. MoonBit suite ---
+=== moon tree (dependency) ===
+└─ kkkkikun/moonbit-crdt -> kkkkikun/moonbit-crdt@0.2.0
+rc=0
+=== moon check ===
+Finished. moon: no work to do
+rc=0
+=== upgrade fixtures regenerated from the published 0.1.0 package ===
+Registry index updated successfully
+Using cached kkkkikun/moonbit-crdt@0.1.0
+generated samples/upgrade/0.1.0 from published kkkkikun/moonbit-crdt@0.1.0
+c3b183c51bb75111376ba7c77cd7c88ba2e7fde0e575ee6aef394e57e07b3fb8  /home/kikun/Competition/moonbit-rounds/samples/upgrade/0.1.0/local_record.txt
+3733e55aa3b349eef369f792e178703dcb4462ec13ac9c5f573c576f8f195ecd  /home/kikun/Competition/moonbit-rounds/samples/upgrade/0.1.0/snapshot.txt
+local_record.txt: OK
+snapshot.txt: OK
+rc=0
+=== moon test (count asserted) ===
+Total tests: 7, passed: 7, failed: 0.
+rc=0
+=== web/rounds_core.js before and after rebuilding from the current source ===
+before 38f63b01f76c75968ad8b190c25d6d7efbeaa88c8fa9d887cb5ade26a645320b
+Finished. moon: no work to do
+Finished. moon: no work to do
+after  38f63b01f76c75968ad8b190c25d6d7efbeaa88c8fa9d887cb5ade26a645320b
+rc=0
+=== make_samples.sh ===
+generated samples/*.rounds
+rc=0
+=== no tracked file changed, no stray file under web/ (apart from this change) ===
+(empty above = unchanged)
+rc=0
+
+--- 4. verify_deploy.sh ---
+=== full check on a copy without .git (build_web and moon test included) ===
+[ok] every listed file matches deploy/artifacts.sha256 (7 files)
+[ok] deploy/artifacts.sha256 lists exactly the files under web/
+[ok] dependency is the published moonbit-crdt@0.2.0
+[ok] the fixed 0.1.0 upgrade samples verify
+Using cached kkkkikun/moonbit-crdt@0.2.0
+Finished. moon: ran 4 tasks, now up to date
+Finished. moon: ran 4 tasks, now up to date
+[ok] every listed file matches deploy/artifacts.sha256 (7 files)
+[ok] deploy/artifacts.sha256 lists exactly the files under web/
+[ok] web/rounds_core.js rebuilt from the current source is byte-identical to the listed one
+[ok] moon test 7/7 (includes the 0.1.0 upgrade tests)
+[ok] deployment candidate verified against deploy/artifacts.sha256
+rc=0
+=== manifest-only mode (what the deploy workflow runs) ===
+[ok] every listed file matches deploy/artifacts.sha256 (7 files)
+[ok] deploy/artifacts.sha256 lists exactly the files under web/
+[ok] manifest check only (SKIP_REBUILD=1)
+rc=0
+=== negative a: a deployed file changed, the manifest did not ===
+web/app.css: FAILED
+sha256sum: WARNING: 1 computed checksum did NOT match
+[fail] a file differs from deploy/artifacts.sha256
+rc=1 (expected 1)
+rc=0
+=== negative b: an extra file under web/ would be published ===
+[ok] every listed file matches deploy/artifacts.sha256 (7 files)
+    2d1
+    < web/extra.txt
+[fail] the files under web/ and the lines of deploy/artifacts.sha256 differ (<: on disk, >: listed)
+rc=1 (expected 1)
+rc=0
+=== negative c: the manifest is missing ===
+[fail] deploy/artifacts.sha256 is missing (bash tools/deploy_manifest.sh writes it)
+rc=2 (expected 2)
+rc=0
+=== negative d: in a Git checkout the manifest itself is not committed yet ===
+[ok] every listed file matches deploy/artifacts.sha256 (7 files)
+[ok] deploy/artifacts.sha256 lists exactly the files under web/
+[fail] uncommitted or untracked change under web/ or in deploy/artifacts.sha256:
+?? deploy/artifacts.sha256
+rc=1 (expected 1 before the commit)
+rc=0
+
+--- 5. the manifest reproduces from a clean copy ---
+=== regenerated in the copy without .git, compared with deploy/artifacts.sha256 ===
+identical
+rc=0
+
+--- 6. browser suite on the working tree (Windows Node v22.21.0, Chrome 159.0.8154.113) ---
+=== node tools/browser_test.cjs ===
+[r02] offline editing, restart, storage failure, tab lock
+[r02] ok
+[r03] two isolated browsers, file handover, preview/cancel/confirm, invalid files
+[r03] invalid file: corrupt
+[r03] invalid file: invalid-status
+[r03] invalid file: empty-title
+[r03] ok
+[h01] concurrent record writes, stale tabs, no Web Locks, import/new, retry, restart
+[h01] case 1: two blank tabs sharing one record lock
+[h01] case 2: concurrent blank create without Web Locks
+[h01] case 3: old tab stale write without Web Locks
+[h01] case 4: import and new-round race without Web Locks
+[h01] case 5: storage failure and retry
+[h01] ok
+[h02] extra concurrency and failure regressions
+[h02] case 1: rapid sequential edits in one tab
+[h02] case 2: repeated storage failure then retry
+[h02] case 3: import first then stale new round
+[h02] case 4: lock release and tab recovery
+[h02] ok
+[h06] service worker cache isolation, upgrade and offline old-page reload
+[h06] case 1: activation preserves foreign caches and removes only owned history
+[h06] case 2: reads stay within the app cache
+[h06] case 3: version upgrade waits for the old page, then serves the next page offline
+[h06] ok
+[r06] first-run guide, real offline readiness, network vs offline, save vs export, failure recovery
+[r06] case 1: first load shows the guide and the real offline state
+[r06] case 2: local save and file export are two different facts
+[r06] case 3: network offline while offline resources are ready
+[r06] case 4: slow network keeps preparing until the cache is written
+[r06] case 5: a failed cache write is reported and can be retried
+[r06] case 6: service worker update
+[r06] ok
+[r06a] update lifecycle: first install, a waiting update with two tabs, takeover after the last tab, a failed update
+[r06a] case 1: first install activates while the page is open
+[r06a] case 2: with two tabs open, the new version installs and waits
+[r06a] case 3: left open, the waiting state is stable
+[r06a] case 3b: a page opened during the wait also runs on the old version and says so
+[r06a] case 4: one tab closed, the other still edits and saves
+[r06a] case 4b: refreshing the last old page keeps it on the old version
+[r06a] case 5: after the last tab closes, the new version takes over
+[r06a] the new version is the active worker 1130 ms after the last tab closed
+[r06a] case 6: offline reload on the new version restores the saved work
+[r06a] case 7: a new version that cannot install leaves the old version in service
+[r06a] ok
+[ok] browser tests passed (7 scenarios), temp=C:\Users\kikun\AppData\Local\Temp\rounds-browser-JB1oQ4
+rc=0

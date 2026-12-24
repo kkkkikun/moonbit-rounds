@@ -48,6 +48,30 @@ bash tools/make_samples.sh
 
 样本由 `cmd/sample` 仅通过公开 API 生成：`samples/round-initial.rounds` 是正常初始巡检单；`samples/invalid-status.rounds` 与 `samples/empty-title.rounds` 用于负向导入校验。样本均为合成数据。
 
+## 部署制品清单与部署前校验
+
+一次部署发布的是 `web/` 目录。`deploy/artifacts.sha256` 列出其中每个文件的 SHA-256（按路径排序，同一提交重复生成结果相同）：
+
+```sh
+bash tools/deploy_manifest.sh                 # 写 deploy/artifacts.sha256；改了 web/ 里的文件后重新生成并一起提交
+bash tools/verify_deploy.sh                   # 部署前校验（需要 MoonBit 工具链）
+SKIP_REBUILD=1 bash tools/verify_deploy.sh    # 只做前 1–3 项，不需要工具链（部署工作流用的就是这一种）
+```
+
+`tools/verify_deploy.sh` 依次核对：
+
+1. 清单里的每个文件都与工作树一致；
+2. 清单列出的恰好是 `web/` 下的全部文件——没有未列入的文件会被发布，也没有列出的文件缺失；
+3. 在 Git 检出里，`web/` 与清单本身没有未提交或未跟踪的改动，所以提交的清单描述的就是要部署的内容；
+4. 依赖是 Mooncakes 正式版 `kkkkikun/moonbit-crdt@0.2.0`；
+5. 0.1.0 固定升级样本仍然通过校验；
+6. 从当前源码重建的 `web/rounds_core.js` 与清单里的逐字节相同（重建后重复第 1、2 项）；
+7. `moon test` 报告 7/7（含内嵌 0.1.0 样本的升级测试）。
+
+任何一项不满足都以非零退出码结束，并列出是哪个文件、哪一项。CI 工作流在重建样本之后执行完整检查，部署工作流在上传前执行第 1–3 项。
+
+`docs/evidence/artifacts.sha256` 是另一份文件：H09 当时的历史证据，只对提交 `4bdf050` 有效（当时的依赖是公开 0.1.0），用当前工作树校验会在 `web/rounds_core.js` 上失败，这是预期结果，见[证据目录说明](evidence/README.md)。
+
 ## 浏览器端到端检查
 
 ```sh
@@ -99,12 +123,13 @@ cd /tmp/rounds-clean
 export PATH="$HOME/.moon/bin:$PATH"
 moon check && moon test && bash tools/build_web.sh && bash tools/make_samples.sh
 (cd samples/upgrade/0.1.0 && sha256sum -c SHA256SUMS)
+bash tools/deploy_manifest.sh /tmp/rounds-deploy.sha256 && cmp /tmp/rounds-deploy.sha256 deploy/artifacts.sha256   # 清单可复现：逐字节相同
 # 在 Windows Git Bash 中：
 # cd //wsl.localhost/Ubuntu-22.04/tmp/rounds-clean
 # node tools/browser_test.cjs --screenshots docs/screenshots
 ```
 
-GitHub Actions 工作流 `.github/workflows/ci.yml` 在只检出本仓库的 Ubuntu runner 上执行同样步骤：安装 MoonBit、Node 22 与 `playwright-core@1.65.2`，`moon check`，从公开 0.1.0 重新生成固定升级样本并校验字节，精确断言 `moon test` 7/7，重建网页包与合成样本并校验字节，检查 Chrome 路径后运行 7 个浏览器场景（原五组、首次体验 `r06` 与更新生命周期 `r06a`）。
+GitHub Actions 工作流 `.github/workflows/ci.yml` 在只检出本仓库的 Ubuntu runner 上执行同样步骤：安装 MoonBit、Node 22 与 `playwright-core@1.65.2`，`moon check`，从公开 0.1.0 重新生成固定升级样本并校验字节，精确断言 `moon test` 7/7，重建网页包与合成样本并校验字节，核对部署制品清单 `deploy/artifacts.sha256`（`tools/verify_deploy.sh`），检查 Chrome 路径后运行 7 个浏览器场景（原五组、首次体验 `r06` 与更新生命周期 `r06a`）。部署工作流 `.github/workflows/pages.yml` 在上传 `web/` 之前执行清单检查的前 1–3 项，不一致时部署失败。
 
 ## 跨版本迁移验证
 

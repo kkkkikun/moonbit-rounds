@@ -62,6 +62,8 @@ npm install --no-save playwright-core@1.65.2
 node tools/browser_test.cjs
 ```
 
+部署的是 `web/` 目录。部署前先核对制品清单：`bash tools/deploy_manifest.sh` 从当前树生成 `deploy/artifacts.sha256`（`web/` 下每个文件的 SHA-256，同一提交重复生成结果相同；改了 `web/` 里的文件就要重新生成并一起提交），`bash tools/verify_deploy.sh` 核对清单与文件集合、从当前源码重建的 `web/rounds_core.js`、0.1.0 固定样本与 `moon test` 7/7。CI 与部署工作流都会执行这一检查。`docs/evidence/artifacts.sha256` 是 H09 的历史证据，只对提交 `4bdf050` 有效，不能用当前工作树校验，见[证据目录说明](docs/evidence/README.md)。
+
 [产品设计](PLAN.md) · [复现步骤](docs/REPRODUCE.md) · [升级验证](docs/UPGRADE.md) · [CI](https://github.com/kkkkikun/moonbit-rounds/actions/workflows/ci.yml)
 
 ## 反馈

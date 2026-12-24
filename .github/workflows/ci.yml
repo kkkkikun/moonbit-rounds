@@ -77,6 +77,11 @@ jobs:
         run: |
           git diff --exit-code -- samples/round-initial.rounds samples/invalid-status.rounds samples/empty-title.rounds
 
+      - name: Deployment artifact manifest (pre-deploy check)
+        run: |
+          export PATH="$HOME/.moon/bin:$PATH"
+          bash tools/verify_deploy.sh
+
       - name: Browser handover, first run and update lifecycle (offline, restart, two profiles, storage failure, offline readiness, waiting updates)
         run: |
           export CHROME_PATH="${CHROME_PATH:-$(command -v google-chrome || command -v google-chrome-stable || command -v chromium || command -v chromium-browser || true)}"
