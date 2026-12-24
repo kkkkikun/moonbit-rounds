@@ -46,6 +46,8 @@
 
 2026-12-21 已从 Mooncakes 公开版 0.1.0 升级至 0.2.0。moon tree 确认使用 registry 包，moon check、moon test 7/7、两份 0.1.0 固定样本校验与本地 Chrome 五组场景均通过。 公开版 0.1.0 的远程基线 CI 50742217623 通过。正式升级已验收。[PR #1 的五组浏览器测试](https://github.com/kkkkikun/moonbit-rounds/actions/runs/50742943283) 和 [main CI](https://github.com/kkkkikun/moonbit-rounds/actions/runs/50743194190) 均通过。 见 docs/evidence/h11_formal_upgrade_build.log 与 h11_formal_upgrade_browser.log。后续等待产品规划。
 
+2026-12-25 高级规划者独立验收：G04-A、G04-B 主体、G05 与 R06-A 通过。后续下游顺序由高级规划者决定：**R06-B → 负责人部署验收 → 真人试用 → R07 → R08 → R09**。R06-B 已完成（`519f3e9`）；是否部署 Pages 由负责人决定；真人试用仍无反馈（上游 Issue #46）；R07–R09 的范围待规划者给出，本轮只记录顺序，不启动。上游的对应顺序是 G04-C → H12 → G07 → G08 → G09，见上游 `docs/TASKS.md`。
+
 ## R05 公开体验
 
 - [x] [GitHub Pages](https://kkkkikun.github.io/moonbit-rounds/) 通过 [部署工作流](https://github.com/kkkkikun/moonbit-rounds/actions/runs/50748045727) 发布 main 的 web 目录。修改 MoonBit 代码后先执行 bash tools/build_web.sh 并提交生成文件，静态资源更新时同步调整 web/sw.js 的缓存版本。
@@ -118,4 +120,4 @@
 
 **缺口与说明**：① CI 与部署工作流里新增的步骤都没有在远程实际运行过（分支未推送），只在本地按同等命令验证；② 部署工作流只做清单、文件集合与未提交改动三项，不安装工具链重建，重建一致性由 CI 工作流负责；③ 没有部署 Pages。
 
-**接续记录（2026-12-25）**：R06-B 完成，本节随 R06-B 的提交一起入库（`git log --grep="^Task: R06$"`），未推送、未合并、未部署、未更新线上站点。下一条可执行动作：负责人部署验收（是否部署由负责人决定）。
+**接续记录（2026-12-25）**：R06-B 完成，提交 `519f3e9`（`Task: R06`），提交后在检出与 `git archive 519f3e9` 的干净副本上 `bash tools/verify_deploy.sh` 都通过（七项全部 `[ok]`），`docs/evidence/artifacts.sha256` 与 `4bdf050` 逐字节相同。未推送、未合并、未部署、未更新线上站点。下一条可执行动作：负责人部署验收（是否部署由负责人决定）。
