@@ -97,6 +97,10 @@
 - [x] **R06-A-7 其他入口的文案与行为一致**：等待期间新打开的页面也运行在旧版本上并显示同一条提示（用例 3b）；刷新最后一个旧页面不算“关闭”，页面回到旧版本、照常可用并再次看到提示（用例 4b）；从旧 v2 Service Worker 升级时同样先等待，旧页面关闭后接管，断网打开的页面由新版本提供且文档还在（`h06` 用例 3）。
 - [x] **R06-A-8 验证**：`node tools/browser_test.cjs --screenshots docs/screenshots` 七个场景全部通过（`browser tests passed (7 scenarios)`，日志 [docs/evidence/r06a_full_suite.log](docs/evidence/r06a_full_suite.log)）；`moon check`、`moon test` 7/7、固定样本 `SHA256SUMS`、`bash tools/build_web.sh` 与 `bash tools/make_samples.sh` 通过，`web/rounds_core.js`、样本与依赖均无变化（[docs/evidence/r06a_checks.txt](docs/evidence/r06a_checks.txt)）。截图 01–22 重拍（16、18 两张与之前逐字节相同），新增 21、22。没有任何请求离开本站源。
 
+**干净副本复核（2026-12-25）**：`git archive 00b40bb` 解到 `/tmp/r06a_clean`（不含 `.git`、`_build` 与 `node_modules`），按 CI 的 MoonBit 步骤逐步执行：`moon check`、`moon test` 7/7（计数断言）、`bash tools/build_web.sh`、`bash tools/make_samples.sh`、从正式包重生成 0.1.0 升级样本并校验 `SHA256SUMS`。重建前后 `web/rounds_core.js` 与三份样本的 sha256 相同，样本文件与提交树逐字节相同，依赖仍是 `kkkkikun/moonbit-crdt@0.2.0`；随后用干净副本自己的 `tools/browser_test.cjs`（经 `\\wsl.localhost\…` 的 UNC 路径，Windows Node v22.21.0 + Chrome 159.0.8154.113）跑完整套件，七个场景通过。日志 [docs/evidence/r06a_clean_ci.log](docs/evidence/r06a_clean_ci.log)。
+
 **缺口与说明**：① 刷新（而不是关闭后重新打开）最后一个旧页面时仍是旧版本——这是浏览器生命周期的行为，提示文案写明要“关闭所有巡记页面后重新打开”；② 最后一个旧页面关闭后的极短瞬间（毫秒级）打开新页面，仍可能由旧版本提供，实测出现过一次；这样的页面会显示等待提示，关闭后重开即可切换，自动化里改为先读到接管完成再打开；③ 真机上浏览器自动检查更新的时机（约 24 小时节流）仍由测试服务器的 `registration.update()` 模拟；④ 以上都是模拟数据的自动化验证，尚无真人试用反馈。
 
 **接续记录（2026-12-24）**：R06-A-1..8 实测完成，代码、测试、文档、截图与日志为本地提交（`Task: R06`），未推送、未合并、未更新线上站点，未向外部人员发送消息。下一条可执行动作：高级规划者验收。外部依赖不变（真人试用反馈 Issue #46）。
+
+**接续记录（2026-12-25）**：R06-A 的提交为 `f6e5370`（实现、测试、CI 步骤名与日志）与 `00b40bb`（实测记录、复现步骤与截图），`00b40bb` 的干净副本复核通过（上一段）；R06 旧记录里两处证据日志的相对链接另行修正（`467dd2e`）。分支仍只有本地提交，未推送、未合并、未更新线上站点，未向外部人员发送消息。下一条可执行动作：高级规划者验收 R06-A。外部依赖不变（真人试用反馈 Issue #46）。
