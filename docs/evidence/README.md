@@ -22,4 +22,4 @@ git archive --format=tar 4bdf050 | tar -x -C /tmp/rounds-h09
 
 ## 其余文件
 
-其余 `*.log` 与 `r06_checks.txt`、`r06a_checks.txt` 是各任务当时的原始输出，按任务名前缀区分（`h01`–`h11`、`r06`、`r06a`、`r06b`），对应关系见 [PLAN.md](../../PLAN.md)。
+其余 `*.log` 与 `r06_checks.txt`、`r06a_checks.txt` 是各任务当时的原始输出，按任务名前缀区分（`h01`–`h11`、`r06`、`r06a`、`r06b`、`r06c`），对应关系见 [PLAN.md](../../PLAN.md)。R06-C 的 `r06c_before_fix.log` 与 `r06c_counterexample_before.log` 是修复前（`ac7afa8` 与新回归测试）的失败输出，`r06c_after_fix.log`、`r06c_counterexample_after.log`、`r06c_full_suite.log` 与 `r06c_clean_ci.log` 是修复后的验证输出。

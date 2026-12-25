@@ -24,6 +24,8 @@
 
 有新版本时不会打断正在使用的页面：新版本的离线资源下载完后等待，正在打开的页面继续用原来的版本，不会被刷新；关闭所有巡记页面后重新打开，新版本才生效。等待期间首页会同时写出新版本和当前使用的版本。
 
+交班文件里的数字会先核对：负数、超出 Int64 范围或过长的数字会被拒绝，原有项目和状态不会改变，也不会显示为已导入。本机记录若已损坏无法读取，首页会原样保留原始记录，说明恢复办法并可下载原始记录备份；确认「新建巡检」前不会替换它。逻辑时钟达到上限的巡检单仍可查看和导出，但不能继续写入，页面会提示更换数据文件（新建巡检单，或导入另一张巡检单的交班文件）。
+
 ![首次打开：状态标记与三步引导](docs/screenshots/13-first-run-ready.png)
 
 第一次访问会看到三步引导（怎么开始、断网也能用、交班靠文件），点「知道了」后不再出现；已有巡检单的设备不受打扰。首页另有「试用反馈」入口与模拟数据、明文文件的提示。首页把「已保存到本机」和「交班文件：已导出 / 之后有修改，需重新导出」分两行显示，导出后的新修改不会让旧的导出状态继续成立。
@@ -58,11 +60,12 @@ python3 -m http.server 8765 --directory web
 moon update
 moon check && moon test
 bash tools/build_web.sh
+node tools/integer_regression_test.cjs
 npm install --no-save playwright-core@1.65.2
 node tools/browser_test.cjs
 ```
 
-部署的是 `web/` 目录。部署前先核对制品清单：`bash tools/deploy_manifest.sh` 从当前树生成 `deploy/artifacts.sha256`（`web/` 下每个文件的 SHA-256，同一提交重复生成结果相同；改了 `web/` 里的文件就要重新生成并一起提交），`bash tools/verify_deploy.sh` 核对清单与文件集合、从当前源码重建的 `web/rounds_core.js`、0.1.0 固定样本与 `moon test` 7/7。CI 与部署工作流都会执行这一检查。`docs/evidence/artifacts.sha256` 是 H09 的历史证据，只对提交 `4bdf050` 有效，不能用当前工作树校验，见[证据目录说明](docs/evidence/README.md)。
+部署的是 `web/` 目录。部署前先核对制品清单：`bash tools/deploy_manifest.sh` 从当前树生成 `deploy/artifacts.sha256`（`web/` 下每个文件的 SHA-256，同一提交重复生成结果相同；改了 `web/` 里的文件就要重新生成并一起提交），`bash tools/verify_deploy.sh` 核对清单与文件集合、从当前源码重建的 `web/rounds_core.js`、0.1.0 固定样本与 `moon test` 14/14；`node tools/integer_regression_test.cjs` 对构建出的 `web/rounds_core.js` 校验整数边界（`bash tools/verify.sh` 一次跑完检查、样本、清单、整数回归与浏览器套件）。CI 与部署工作流都会执行这一检查。`docs/evidence/artifacts.sha256` 是 H09 的历史证据，只对提交 `4bdf050` 有效，不能用当前工作树校验，见[证据目录说明](docs/evidence/README.md)。
 
 [产品设计](PLAN.md) · [复现步骤](docs/REPRODUCE.md) · [升级验证](docs/UPGRADE.md) · [CI](https://github.com/kkkkikun/moonbit-rounds/actions/workflows/ci.yml)
 

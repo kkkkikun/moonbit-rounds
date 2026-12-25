@@ -121,3 +121,27 @@
 **缺口与说明**：① CI 与部署工作流里新增的步骤都没有在远程实际运行过（分支未推送），只在本地按同等命令验证；② 部署工作流只做清单、文件集合与未提交改动三项，不安装工具链重建，重建一致性由 CI 工作流负责；③ 没有部署 Pages。
 
 **接续记录（2026-12-25）**：R06-B 完成，提交 `519f3e9`（`Task: R06`），提交后在检出与 `git archive 519f3e9` 的干净副本上 `bash tools/verify_deploy.sh` 都通过（七项全部 `[ok]`），`docs/evidence/artifacts.sha256` 与 `4bdf050` 逐字节相同。未推送、未合并、未部署、未更新线上站点。下一条可执行动作：负责人部署验收（是否部署由负责人决定）。
+
+## R06-C 整数边界与损坏本机记录
+
+启动记录（2026-12-25，分支同上，基线 `ac7afa8`；公开依赖保持 Mooncakes `kkkkikun/moonbit-crdt@0.2.0`）。高级规划者直接加载 `web/rounds_core.js`，用 `samples/round-initial.rounds` 只改 `clock` 复现：`clock 3` 导入后 `set_status` 到 4 正常；`clock 9223372036854775807` 导入后继续 `set_status` 把时钟写成 `-9223372036854775808`；`clock 18446744073709551617` 导入后时钟读成 1、写入后为 2。输入：`rounds.mbt`、`web/host.js`、`web/index.html`、`web/app.css`、`web/sw.js`、`tools/browser_test.cjs`。预期可观察结果：异常数字在巡记应用边界被明确拒绝且提示可见可理解；导入失败不修改本机记录、不误报成功；最大时钟的合法记录仍可读取和导出但写入明确拒绝；损坏本机记录原样保留并提供明确恢复说明；正常导入、0.1.0 固定样本与跨设备合并保持兼容。约束：保持已发布 `moonbit-crdt@0.2.0` 依赖，不引入上游本地路径依赖、不复制整套 CRDT 合并实现、不改数据格式或合并语义，不自动重置时钟或身份，不推送、不部署。
+
+缺陷复现（修复前，`ac7afa8` 的制品）：
+- 直接加载 `web/rounds_core.js` 复现上述三个场景，另测负数与异常字段戳也被接受，输出 `docs/evidence/r06c_counterexample_before.log`。
+- 先写的回归在 `ac7afa8` 上失败：`integer_safety_test.mbt` 7 例中 5 例失败（root 14 例里 9 过 5 失），`tools/integer_regression_test.cjs` 在 `set_status at max refused` 处失败（exit 1）；完整日志 `docs/evidence/r06c_before_fix.log`。
+
+实施记录（2026-12-25，提交 `529ae4f`，`Task: R06-C`）：
+
+- [x] **R06-C-1 应用边界整数校验**（`rounds.mbt`）：新增 `parse_nonneg_int64`（逐位累乘前先检查上界，不经 JS Number，拒绝负号、非数字与超长字符串）与按 0.2.0 格式布局工作的 `scan_snapshot_integers`、`scan_local_record_integers`。覆盖快照 v1/v2 与本机记录 v1/v2 的：快照 `clock`（时钟提示）与本地记录 `clock`（写入进度）、`del <id> <writer> <seq>` 与 `compact <writer> <seq>` 序号、`title`/`column` 的 wall 与 counter 字段戳、`tagcount` 标签计数；结构问题仍交给公开库解码器。`preview_new`、`import_new`、`preview_import`、`apply_import` 与 `load_session` 共用检查：异常数字返回 `invalid_number`，损坏本机记录返回 `invalid_record`，合并语义、数据格式、依赖与公开函数签名均不变。
+- [x] **R06-C-2 写入拒绝**（`rounds.mbt`）：`set_status`、`rename_item`、`add_tag`、`remove_tag` 在实际写入（no-op 之外）前检查有效时钟 `session.clock() >= Int64 最大值`，返回 `clock_exhausted`；`add_tag` 另按已校验的本机记录查目标卡片中本机写者的标签计数，到最大值返回 `counter_exhausted`。最大减一允许一次写入到最大值；最大时钟的合法记录可读、可导出、可合并接收，继续写入被拒绝且记录不变；不重置时钟、不改写者身份、不丢弃旧数据。
+- [x] **R06-C-3 损坏本机记录与错误文案**（`web/host.js`、`web/index.html`、`web/app.css`）：启动时用 `view` 探测损坏本机记录；首页显示「本机记录无法读取」面板，写明原件原样保留、未被覆盖或自动重置，并提供「下载原始记录备份」（`rounds-damaged-record-*.txt`，逐字节原件）；继续/导入/导航与导出被禁用，继续、导入与写入路径返回明确错误；「新建巡检」弹出「替换损坏的本机记录？」确认后才替换。新增 `invalid_number`、`clock_exhausted`、`counter_exhausted` 中文提示，失败导入不弹预览、不写存储、不误报成功。
+- [x] **R06-C-4 回归测试**：`integer_safety_test.mbt` 7 例——正常样本 clock 3→4；2^53+1 精确与最大减一一次写入后拒绝；最大时钟只读可导出；越界/负数/超长/非数字时钟在所有导入路径被拒且失败后合法合并仍可；字段戳、标签计数、v2 `del`/`compact` 序号与 v2 本机记录；标签计数到最大值拒绝 `add_tag`；0.1.0 固定样本、多设备编辑与 `del` 删除优先。`tools/integer_regression_test.cjs` 153 项直接针对 `web/rounds_core.js`。`tools/browser_test.cjs` 新增 `r06c` 六组用例并纳入全量套件（7→8 场景）；计数断言同步 7→14（`tools/verify_deploy.sh`、`.github/workflows/ci.yml`、文档），CI 与 `tools/verify.sh` 增加整数回归步骤。
+- [x] **R06-C-5 部署制品与 Service Worker**：`web/sw.js` 缓存版本 `moonbit-rounds-v6` → `v7`，保留 R06-A 更新生命周期（没有 `skipWaiting`）；`web/rounds_core.js` 重建为 `a839fb0ea72dd7ee2a0b08cb2635af919dca27080f587f086068a2dcf2723b5b`；`bash tools/deploy_manifest.sh` 重新生成 `deploy/artifacts.sha256`（7 项，5 个文件哈希变化），`bash tools/verify_deploy.sh` 七项全部 `[ok]`；H09 历史清单 `docs/evidence/artifacts.sha256` 保持原样。
+- [x] **R06-C-6 验证**：`moon check` 0 warnings/0 errors（`moon clean` 后重跑）、`moon test` 14/14、固定 0.1.0 样本 `SHA256SUMS` 通过、`bash tools/make_samples.sh` 三份样本哈希与原来相同、`bash tools/build_web.sh` 与清单逐字节一致、`node tools/integer_regression_test.cjs` 153 项通过、`node tools/browser_test.cjs --screenshots docs/screenshots` 八场景通过（Windows Node v22.21.0 + Chrome 159.0.8154.113，截图 01–22 重拍、新增 23–27）、`bash tools/verify_deploy.sh` 通过。日志 `docs/evidence/r06c_after_fix.log`、`r06c_counterexample_after.log`、`r06c_full_suite.log`，干净副本见接续记录。
+- [x] **R06-C-7 文档**：本记录、`docs/REPRODUCE.md`（新增整数边界回归与第 11 条浏览器套件说明、计数与干净副本描述）、`README.md`（第一次打开后的整数/损坏记录说明、验证命令与 14/14）、`docs/ACCEPTANCE.md`（R06-C 段）、`docs/UPGRADE.md`（当前依赖与测试计数）、`docs/evidence/README.md`。
+
+修复后实测（`docs/evidence/r06c_counterexample_after.log`）：`clock 3` → 4；`clock 9223372036854775807` 导入成功、`set_status` 返回 `clock_exhausted`、原记录可读（3 项待检）且可导出；`clock 18446744073709551617`、`clock -1`、字段戳越界/负数均返回 `invalid_number`。
+
+**缺口与说明**：① 上游 `moonbit-crdt@0.2.0` 的整数解析与时钟回绕只在巡记应用边界被拦截（依赖必须保持正式 0.2.0，不引入本地路径）；最大时钟的交班文件交到任何设备都无法继续写入，这是数据本身的限制，页面提示新建巡检单或导入另一张单，不自动重置；② 损坏本机记录不会自动修复，只原样保留并给出备份下载与显式新建路径；③ H09 历史清单对当前树仍在 `web/rounds_core.js` 上失败（预期，未改）；④ 远程 GitHub Actions 因分支未推送未运行，本地按 CI 同等步骤与干净副本复核。
+
+**接续记录（2026-12-25）**：R06-C 完成。代码、测试、Service Worker 版本、部署清单与 CI 为提交 `529ae4f`（`Task: R06-C`）；实测记录、文档、截图与证据日志在其后的文档提交。分支 `feat/r06-first-run-offline` 仍只有本地提交，未推送、未合并、未部署 Pages、未发布包、未向外部人员发送消息。下一条可执行动作：高级规划者验收 R06-C（以及是否推进负责人部署验收与后续顺序）。外部依赖不变：真人试用反馈（上游 Issue #46）；R07–R09 范围待规划者给出。
