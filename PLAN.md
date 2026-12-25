@@ -46,7 +46,104 @@
 
 2026-12-21 已从 Mooncakes 公开版 0.1.0 升级至 0.2.0。moon tree 确认使用 registry 包，moon check、moon test 7/7、两份 0.1.0 固定样本校验与本地 Chrome 五组场景均通过。 公开版 0.1.0 的远程基线 CI 50742217623 通过。正式升级已验收。[PR #1 的五组浏览器测试](https://github.com/kkkkikun/moonbit-rounds/actions/runs/50742943283) 和 [main CI](https://github.com/kkkkikun/moonbit-rounds/actions/runs/50743194190) 均通过。 见 docs/evidence/h11_formal_upgrade_build.log 与 h11_formal_upgrade_browser.log。后续等待产品规划。
 
+2026-12-25 高级规划者独立验收：G04-A、G04-B 主体、G05 与 R06-A 通过。后续下游顺序由高级规划者决定：**R06-B → 负责人部署验收 → 真人试用 → R07 → R08 → R09**。R06-B 已完成（`519f3e9`）；是否部署 Pages 由负责人决定；真人试用仍无反馈（上游 Issue #46）；R07–R09 的范围待规划者给出，本轮只记录顺序，不启动。上游的对应顺序是 G04-C → H12 → G07 → G08 → G09，见上游 `docs/TASKS.md`。
+
 ## R05 公开体验
 
 - [x] [GitHub Pages](https://kkkkikun.github.io/moonbit-rounds/) 通过 [部署工作流](https://github.com/kkkkikun/moonbit-rounds/actions/runs/50748045727) 发布 main 的 web 目录。修改 MoonBit 代码后先执行 bash tools/build_web.sh 并提交生成文件，静态资源更新时同步调整 web/sw.js 的缓存版本。
 - 公开 URL 返回 HTTP 200。Chrome 390 × 844 视口下页面宽度为 390，断网标异常并刷新后继续巡检，异常 1 项、待检 2 项。离线导出的 .rounds 文件在另一独立浏览器配置导入确认后仍为 1 项异常。以上为模拟数据自动化验证，等待真人试用反馈。
+
+## R06 首次体验与离线就绪
+
+启动记录（2026-12-21，分支 `feat/r06-first-run-offline`，基线 `main@d7b5be0`；公开依赖保持 Mooncakes `kkkkikun/moonbit-crdt@0.2.0`）。输入：`web/index.html`、`web/host.js`、`web/sw.js`、`web/app.css`、`tools/browser_test.cjs`。预期可观察结果：新用户第一次打开就知道怎么开始，并且能分清「离线资源是否就绪」「网络是否连着」「是否已保存到本机」「交班文件是否已导出」；离线资源准备失败时有可用的重试入口。约束：不加强制注册、后台数据采集或遥测；不用模拟进度假装离线准备完成；现有界面与交班流程保持兼容。
+
+实施记录（2026-12-22，Windows 11，Node v22.21.0，Google Chrome 159.0.8154.108，playwright-core 1.65.2，moon 0.1.20261126）。`moon tree` 仍是 `kkkkikun/moonbit-crdt@0.2.0`，未改任何 MoonBit 代码（`web/rounds_core.js` 无变化），`moon check` 无事可做，`moon test` 7/7。浏览器实测：`node tools/browser_test.cjs --only r06` 输出 `[r06] ok`、`browser tests passed (1 scenarios)`，日志 [docs/evidence/r06_browser_test.log](docs/evidence/r06_browser_test.log)；`node tools/browser_test.cjs --screenshots docs/screenshots` 六组全部通过，`browser tests passed (6 scenarios)`，日志 [docs/evidence/r06_full_suite.log](docs/evidence/r06_full_suite.log)。截图 01–12 随界面更新重拍，新增 13–20（首页首次引导与状态条、断网已就绪、老用户记录、离线失败、本机保存与导出、准备中、更新等待、首页反馈入口），均为 390 × 844 视口的实际输出。各用例的操作与断言见 [docs/REPRODUCE.md](docs/REPRODUCE.md)「浏览器端到端检查」第 9 条。
+
+- [x] **R06-1 首次使用引导**。首次访问（无本机记录）时显示简短引导：怎么开始、断网也能用、交班靠文件；可跳过，不遮挡功能，有记录的老用户不受打扰。实测（用例 1、3）：引导三步含「新建巡检」「断网」「已就绪」「交班」「模拟数据」「明文」，「新建巡检」按钮可点；点「知道了」后写入 `localStorage` 的 `rounds.guideDismissed`，刷新后不再出现；有巡检单的设备重开不显示。截图 13。
+- [x] **R06-2 离线资源准备状态**。显示真实的离线资源状态（未就绪 / 准备中 / 已就绪 / 失败）与缓存版本；状态只来自 Service Worker 就绪和缓存写入的实际结果，重试成功后随之更新。实测（用例 1、4、5、6）：`web/sw.js` 的 `offline-status` 每次逐个核对 `CACHE_NAME` 里的每个资源是否真的在缓存里才回答 `ready`，页面不保存任何「已完成」的假设；弱网下保持「准备中」直到写完；`/icon.svg` 404 时 `addAll` 整体失败、状态为「失败」；重试后变「已就绪」。版本号取自 `CACHE_NAME`（当前 v5）。截图 13、16、18。
+- [x] **R06-3 网络状态与离线可用分开**。实测（用例 3）：`context.setOffline(true)` 后「网络」变为离线，「离线可用」仍是「已就绪（缓存 v5）」，提示「当前离线：离线资源已就绪，本机记录照常保存到本机」；刷新与关闭浏览器后离线重开都能继续标记并保存；用例 5 中联网时离线可用为「失败」，说明联网不代表离线可用。截图 14、15。
+- [x] **R06-4 本机保存与文件导出分开**。实测（用例 2）：首页分别显示「已保存到本机」与「交班文件：尚未导出」；导出后显示「交班文件：已导出」与时间；再改一项后显示「之后有修改，需重新导出」。沿用 R03 的导出语义，未改动交班流程。截图 17。
+- [x] **R06-5 失败恢复入口**。实测（用例 5）：失败时显示原因「离线资源准备失败：Service Worker 安装失败（有离线资源未能下载）。联网时可以继续使用，但现在断网后将无法打开本页。」与「重试」按钮；失败期间新建巡检、逐项标记、保存都正常；点「重试」后「已就绪」，随后断网刷新可用。截图 16。
+- [x] **R06-6 试用反馈入口**。首页底部「试用反馈」指向 <https://github.com/kkkkikun/moonbit-crdt/issues/46>，后缀「（请勿附上真实巡检数据）」；测试断言 `#feedback-link` 的 `href`。截图 20。
+- [x] **R06-7 模拟数据与明文提示**。引导卡片与首页底部各有「体验请使用模拟数据…交班文件含明文，只与可信设备交换」；README 的体验段落保持同一提示。
+- [x] **R06-8 兼容性**。首页、清单、交班页的既有元素与 R02/R03 流程未改；R02/R03/H01/H02/H06 五组回归原样通过（同一份 `r06_full_suite.log`）。没有注册、账号、网络上报：测试记录首个浏览器配置的全部请求，在用例 1 结束与整套结束时断言没有任何请求离开本站源（`foreignRequests`）。`web/host.js` 只在 `navigator.serviceWorker` 的消息与 `localStorage` 的引导标记上新增状态。
+- [x] **R06-9 验证**。首次加载（用例 1）、弱网（4）、断网刷新（3）、Service Worker 更新（6）、缓存失败（5）、旧页面重开（6：旧页面继续显示 v5，关闭后重开运行 v6，旧缓存删除）、已有数据恢复（用例 1 末尾与 3）逐一实测。新增独立测试 `testR06`（`--only r06`），保留五组回归；CI 步骤改名为 `Browser handover and first run …`，命令不变。
+
+**实测中发现并修复的两处缺陷（Service Worker 更新）**：① 新版本的 `install` 用 `clients.matchAll({type: "window"})` 向页面公告版本，默认只列出被**本 worker** 控制的页面，更新时页面仍由旧版本控制，列表为空，公告从未送达。改为 `includeUncontrolled: true`。② 页面只在已经「已就绪」时才接收公告，而 Chrome 的 `register()` 会等新版本安装完才返回，公告先于就绪到达而被丢弃，用例 6 因此超时。改为只记录公告的版本，渲染时与当前生效版本比较；同时页面先向当前控制的 worker 询问状态，`register()` 期间的等待不再显示为「准备中」；更新安装失败时旧版本仍在控制，不再误报「失败」。修复前用例 6 的超时输出未单独留存（控制台 `page.waitForFunction: Timeout 30000ms exceeded`），修复后的结果见上述日志。
+
+**缺口与说明**：① 以上是模拟数据的自动化验证，尚无真人试用反馈；② 真机上 Service Worker 的更新时机由浏览器决定，测试用本地服务器替换 `sw.js` 模拟新版本，覆盖了「安装并等待」「关闭后接管」两个状态，未覆盖浏览器自动检查更新的 24 小时节流；③ 首页的「离线可用」在 `file://` 等不支持 Service Worker 的环境显示「不可用」，这一分支没有自动化用例。
+
+**接续记录（2026-12-22）**：R06-1..9 全部实测完成。代码与测试提交 `5a867b5`（`Task: R06`），本记录、复现步骤、截图与日志随后单独提交。分支 `feat/r06-first-run-offline` 只有本地提交，未推送、未合并、未更新线上站点，未向外部人员发送消息。下一条可执行动作：负责人独立验收后决定是否合并与部署。外部依赖：真人试用反馈（Issue #46）。MoonBit 侧的 G04/G05 见上游仓库的阶段性报告。
+
+## R06-A 巡记更新生命周期
+
+启动记录（2026-12-24，分支同上，基线 `f6f54a2`；公开依赖保持 Mooncakes `kkkkikun/moonbit-crdt@0.2.0`）。高级规划者验收时发现 `web/sw.js` 的 `install` 仍无条件调用 `self.skipWaiting()`，并给出决定：**首次安装正常启用；已有旧版本页面打开时，新版本等待；全部旧页面关闭后，新版本再接管；不得强制刷新正在编辑的页面。** 输入：`web/sw.js`、`web/host.js`、`tools/browser_test.cjs`。预期可观察结果：`active`、`waiting`、`controller` 与缓存版本在每个阶段都与上述决定一致，实现、注释、产品文案与自动化测试说的是同一件事。
+
+缺陷复现（修复前，`f6f54a2` 的 `web/sw.js`）：两个旧版本标签页开着时发布新版本，新 worker 安装后立即被 `skipWaiting()` 激活，`activate` 随即删掉旧页面正在使用的缓存——`registration.waiting` 始终为 `null`。这与页面文案“关闭所有巡记页面后重新打开即生效”相反；原用例 6 只是在接管完成前碰巧读到了旧状态，从未检查 `active` / `waiting` / `controller`。失败输出 `docs/evidence/r06a_before_fix.log`：`tab a: the new version is installed and waiting expected "installed" got null`。
+
+实施记录（2026-12-24，Windows 11，Node v22.21.0，Google Chrome 159.0.8154.113，playwright-core 1.65.2，moon 0.1.20261126）。
+
+- **实现**（`web/sw.js`）：去掉 `self.skipWaiting()`。首次安装时没有在控制的 worker，浏览器随即激活；更新时新 worker 安装后等待，最后一个旧页面关闭时浏览器激活它，`activate` 再清理自身的旧缓存（其他同源应用的缓存照旧保留）。`install` 完成时仍向作用域内的每个页面公告版本；实测等待中的 worker 也会应答 `offline-status`（原注释说它不应答，是错的）。缓存版本升到 `moonbit-rounds-v6`，新版本写自己的缓存，不碰正在使用的那一份。
+- **宿主**（`web/host.js`）：等待时的提示改为“离线资源有新版本（缓存 v7）：当前页面继续使用缓存 v6，不会被刷新；关闭所有巡记页面后重新打开即生效。”；页面就绪后向 `registration.waiting` 直接询问版本（`noteWaitingVersion`），更新等待期间才打开的页面没收到安装公告，也能看到这条提示。宿主没有任何刷新页面的代码。
+- **自动化**（`tools/browser_test.cjs`）：新增场景 `r06a`（`--only r06a`，同一 Chrome 配置的真实多标签页）；原用例 `r06` 6 与 `h06` 3 改为按新生命周期断言 `active` / `waiting` / `controller`。全量套件由 6 个场景变为 7 个，CI 命令不变。
+- 文档：本节、[docs/REPRODUCE.md](docs/REPRODUCE.md)「浏览器端到端检查」第 9–10 条、README「第一次打开」。
+
+逐项实测（`node tools/browser_test.cjs --only r06a` → `[r06a] ok`，日志 [docs/evidence/r06a_after_fix.log](docs/evidence/r06a_after_fix.log)）：
+
+- [x] **R06-A-1 首次安装立即启用**（用例 1）：`registration.active` 为 `activated`，`waiting` 为 `null`，页面由这个 worker 控制，应答版本 v6。
+- [x] **R06-A-2 两个旧版本标签页时新版本等待**（用例 2、3）：标签 A 新建巡检，标签 B 同一配置打开；测试服务器改发 v7 的 `sw.js` 并 `registration.update()`。两个标签读到的都是 `active` = v6（`activated`）、`waiting` = v7（`installed`）、由 `active` 控制、控制方应答 v6、缓存里 v6 与 v7 并存；页面显示“已就绪（缓存 v6）”与上面的提示。保持打开 4 秒后状态不变：没有 `controllerchange`，页面里的标记还在（没有被刷新）。
+- [x] **R06-A-3 关闭其中一个，另一个仍能编辑并保存**（用例 4）：关闭 B，A 仍由 v6 控制，v7 仍在等待；A 改名「机柜 03」、标为异常、加标签「温度偏高」，每一步都等到“已保存到本机”，期间没有接管也没有刷新。
+- [x] **R06-A-4 全部关闭后重新打开，新版本启用**（用例 5）：关闭 A 后约 1.1 秒，从运行中的 worker 读到 v7 已是 `active`（`activated`）、`waiting` 为 `null`，v6 的 worker 不再运行；随后打开的页面由 v7 控制，缓存只剩 v7 与其他应用的缓存，预置的 `other-app-cache` 及其内容原样保留，没有等待提示。截图 21（两个标签页等待中）、22（新版本生效）。
+- [x] **R06-A-5 断网刷新后保存内容正确恢复**（用例 6）：断网刷新，页面仍是“已就绪（缓存 v7）”；单号与本机身份不变，3 项都在，「机柜 03 · 异常 · 温度偏高」与另一项“正常”都在，计数“已检 2/3 · 异常 1 · 待检 1”。
+- [x] **R06-A-6 新版本安装失败时旧版本仍可使用**（用例 7）：v7 的资源清单里放一个不存在的文件，`addAll` 整体失败。`waiting` 与 `installing` 都为 `null`，v6 仍是 `active` 并控制页面，页面仍是“已就绪（缓存 v6）”，不显示失败也没有重试按钮，没有等待提示；继续标记并保存，断网刷新后仍在 v6 上恢复。
+- [x] **R06-A-7 其他入口的文案与行为一致**：等待期间新打开的页面也运行在旧版本上并显示同一条提示（用例 3b）；刷新最后一个旧页面不算“关闭”，页面回到旧版本、照常可用并再次看到提示（用例 4b）；从旧 v2 Service Worker 升级时同样先等待，旧页面关闭后接管，断网打开的页面由新版本提供且文档还在（`h06` 用例 3）。
+- [x] **R06-A-8 验证**：`node tools/browser_test.cjs --screenshots docs/screenshots` 七个场景全部通过（`browser tests passed (7 scenarios)`，日志 [docs/evidence/r06a_full_suite.log](docs/evidence/r06a_full_suite.log)）；`moon check`、`moon test` 7/7、固定样本 `SHA256SUMS`、`bash tools/build_web.sh` 与 `bash tools/make_samples.sh` 通过，`web/rounds_core.js`、样本与依赖均无变化（[docs/evidence/r06a_checks.txt](docs/evidence/r06a_checks.txt)）。截图 01–22 重拍（16、18 两张与之前逐字节相同），新增 21、22。没有任何请求离开本站源。
+
+**干净副本复核（2026-12-25）**：`git archive 00b40bb` 解到 `/tmp/r06a_clean`（不含 `.git`、`_build` 与 `node_modules`），按 CI 的 MoonBit 步骤逐步执行：`moon check`、`moon test` 7/7（计数断言）、`bash tools/build_web.sh`、`bash tools/make_samples.sh`、从正式包重生成 0.1.0 升级样本并校验 `SHA256SUMS`。重建前后 `web/rounds_core.js` 与三份样本的 sha256 相同，样本文件与提交树逐字节相同，依赖仍是 `kkkkikun/moonbit-crdt@0.2.0`；随后用干净副本自己的 `tools/browser_test.cjs`（经 `\\wsl.localhost\…` 的 UNC 路径，Windows Node v22.21.0 + Chrome 159.0.8154.113）跑完整套件，七个场景通过。日志 [docs/evidence/r06a_clean_ci.log](docs/evidence/r06a_clean_ci.log)。
+
+**缺口与说明**：① 刷新（而不是关闭后重新打开）最后一个旧页面时仍是旧版本——这是浏览器生命周期的行为，提示文案写明要“关闭所有巡记页面后重新打开”；② 最后一个旧页面关闭后的极短瞬间（毫秒级）打开新页面，仍可能由旧版本提供，实测出现过一次；这样的页面会显示等待提示，关闭后重开即可切换，自动化里改为先读到接管完成再打开；③ 真机上浏览器自动检查更新的时机（约 24 小时节流）仍由测试服务器的 `registration.update()` 模拟；④ 以上都是模拟数据的自动化验证，尚无真人试用反馈。
+
+**接续记录（2026-12-24）**：R06-A-1..8 实测完成，代码、测试、文档、截图与日志为本地提交（`Task: R06`），未推送、未合并、未更新线上站点，未向外部人员发送消息。下一条可执行动作：高级规划者验收。外部依赖不变（真人试用反馈 Issue #46）。
+
+**接续记录（2026-12-25）**：R06-A 的提交为 `f6e5370`（实现、测试、CI 步骤名与日志）与 `00b40bb`（实测记录、复现步骤与截图），`00b40bb` 的干净副本复核通过（上一段）；R06 旧记录里两处证据日志的相对链接另行修正（`467dd2e`）。分支仍只有本地提交，未推送、未合并、未更新线上站点，未向外部人员发送消息。下一条可执行动作：高级规划者验收 R06-A。外部依赖不变（真人试用反馈 Issue #46）。
+
+## R06-B 部署制品与历史证据整理
+
+启动记录（2026-12-25，分支同上，基线 `4796630`；公开依赖保持 Mooncakes `kkkkikun/moonbit-crdt@0.2.0`）。高级规划者验收时执行 `sha256sum -c docs/evidence/artifacts.sha256`，`web/rounds_core.js` 校验失败，并确认该清单属于 H09 历史证据。输入：`docs/evidence/artifacts.sha256`、`tools/build_web.sh`、`.github/workflows/{ci,pages}.yml`、README 与复现步骤。预期可观察结果：历史清单保持原样并写明来历，能对它自己的提交通过校验；当前部署候选另有一份可复现的制品清单，部署前有脚本校验；旧版本固定样本与完整套件照常通过。约束：不覆盖历史证据，不部署 Pages，不推送。
+
+- [x] **R06-B-1 历史清单的来历**。`docs/evidence/artifacts.sha256` 首次提交于 `fe28c1e`、最后更新于 `4bdf050`（都是 2026-12-21，H09「远程 CI 准备」），此后字节未变。当时依赖是公开 `moonbit-crdt@0.1.0`，`web/rounds_core.js` 为 `cafd81b2…`；同日 `239171a` 切换到公开 0.2.0 后该文件变为 `38f63b01…`，清单里其余五个文件（0.1.0 升级样本两份、合成样本三份）至今未变。实测：`git archive 4bdf050` 的干净目录里六个文件全部 OK；对当前工作树五个 OK、`web/rounds_core.js` FAILED，与规划者看到的一致。
+- [x] **R06-B-2 历史证据原样保留并明确区分**。清单文件一个字节都没有改。新增 [docs/evidence/README.md](docs/evidence/README.md)，写明哪些是 H09 历史证据、对应哪个提交、为什么用当前树校验会失败、怎样对它自己的提交复核，以及当前部署候选的清单在哪里。
+- [x] **R06-B-3 当前部署候选的清单**。`tools/deploy_manifest.sh` 为一次部署发布的 `web/` 目录生成 `deploy/artifacts.sha256`（七个文件，按路径排序，LF 行尾）。重复生成、以及在不含 `.git` 的干净副本里生成，都与提交的清单逐字节相同。`web/rounds_core.js` 从当前源码重建（`tools/build_web.sh`）前后哈希相同（`38f63b01…`）。
+- [x] **R06-B-4 部署前校验**。`tools/verify_deploy.sh` 依次核对七项：清单里的每个文件与工作树一致；清单恰好是 `web/` 下的全部文件；Git 检出里 `web/` 与清单没有未提交或未跟踪的改动；依赖是正式版 `moonbit-crdt@0.2.0`；0.1.0 固定升级样本通过校验；重建的 `web/rounds_core.js` 与清单逐字节相同；`moon test` 7/7。`SKIP_REBUILD=1` 只做前三项。CI 工作流在重建样本之后执行完整检查，部署工作流在上传前执行前三项，`tools/verify.sh` 也调用它。它能失败：改一个部署文件而清单不变 → rc=1；`web/` 多出一个文件 → rc=1 并指出是哪个；清单缺失 → rc=2；清单未提交 → rc=1。
+- [x] **R06-B-5 完整套件**。`moon check`、`moon test` 7/7、升级样本重生成与校验、`build_web`、`make_samples` 通过；`node tools/browser_test.cjs` 七个场景通过（Windows Node v22.21.0 + Chrome 159.0.8154.113）。逐步的原始输出在 [docs/evidence/r06b_checks.log](docs/evidence/r06b_checks.log)。
+- [x] **R06-B-6 复现命令**。README「修改与验证」、[docs/REPRODUCE.md](docs/REPRODUCE.md)「部署制品清单与部署前校验」与「干净副本验证」已更新。
+
+**缺口与说明**：① CI 与部署工作流里新增的步骤都没有在远程实际运行过（分支未推送），只在本地按同等命令验证；② 部署工作流只做清单、文件集合与未提交改动三项，不安装工具链重建，重建一致性由 CI 工作流负责；③ 没有部署 Pages。
+
+**接续记录（2026-12-25）**：R06-B 完成，提交 `519f3e9`（`Task: R06`），提交后在检出与 `git archive 519f3e9` 的干净副本上 `bash tools/verify_deploy.sh` 都通过（七项全部 `[ok]`），`docs/evidence/artifacts.sha256` 与 `4bdf050` 逐字节相同。未推送、未合并、未部署、未更新线上站点。下一条可执行动作：负责人部署验收（是否部署由负责人决定）。
+
+## R06-C 整数边界与损坏本机记录
+
+启动记录（2026-12-25，分支同上，基线 `ac7afa8`；公开依赖保持 Mooncakes `kkkkikun/moonbit-crdt@0.2.0`）。高级规划者直接加载 `web/rounds_core.js`，用 `samples/round-initial.rounds` 只改 `clock` 复现：`clock 3` 导入后 `set_status` 到 4 正常；`clock 9223372036854775807` 导入后继续 `set_status` 把时钟写成 `-9223372036854775808`；`clock 18446744073709551617` 导入后时钟读成 1、写入后为 2。输入：`rounds.mbt`、`web/host.js`、`web/index.html`、`web/app.css`、`web/sw.js`、`tools/browser_test.cjs`。预期可观察结果：异常数字在巡记应用边界被明确拒绝且提示可见可理解；导入失败不修改本机记录、不误报成功；最大时钟的合法记录仍可读取和导出但写入明确拒绝；损坏本机记录原样保留并提供明确恢复说明；正常导入、0.1.0 固定样本与跨设备合并保持兼容。约束：保持已发布 `moonbit-crdt@0.2.0` 依赖，不引入上游本地路径依赖、不复制整套 CRDT 合并实现、不改数据格式或合并语义，不自动重置时钟或身份，不推送、不部署。
+
+缺陷复现（修复前，`ac7afa8` 的制品）：
+- 直接加载 `web/rounds_core.js` 复现上述三个场景，另测负数与异常字段戳也被接受，输出 `docs/evidence/r06c_counterexample_before.log`。
+- 先写的回归在 `ac7afa8` 上失败：`integer_safety_test.mbt` 7 例中 5 例失败（root 14 例里 9 过 5 失），`tools/integer_regression_test.cjs` 在 `set_status at max refused` 处失败（exit 1）；完整日志 `docs/evidence/r06c_before_fix.log`。
+
+实施记录（2026-12-25，提交 `529ae4f`，`Task: R06-C`）：
+
+- [x] **R06-C-1 应用边界整数校验**（`rounds.mbt`）：新增 `parse_nonneg_int64`（逐位累乘前先检查上界，不经 JS Number，拒绝负号、非数字与超长字符串）与按 0.2.0 格式布局工作的 `scan_snapshot_integers`、`scan_local_record_integers`。覆盖快照 v1/v2 与本机记录 v1/v2 的：快照 `clock`（时钟提示）与本地记录 `clock`（写入进度）、`del <id> <writer> <seq>` 与 `compact <writer> <seq>` 序号、`title`/`column` 的 wall 与 counter 字段戳、`tagcount` 标签计数；结构问题仍交给公开库解码器。`preview_new`、`import_new`、`preview_import`、`apply_import` 与 `load_session` 共用检查：异常数字返回 `invalid_number`，损坏本机记录返回 `invalid_record`，合并语义、数据格式、依赖与公开函数签名均不变。
+- [x] **R06-C-2 写入拒绝**（`rounds.mbt`）：`set_status`、`rename_item`、`add_tag`、`remove_tag` 在实际写入（no-op 之外）前检查有效时钟 `session.clock() >= Int64 最大值`，返回 `clock_exhausted`；`add_tag` 另按已校验的本机记录查目标卡片中本机写者的标签计数，到最大值返回 `counter_exhausted`。最大减一允许一次写入到最大值；最大时钟的合法记录可读、可导出、可合并接收，继续写入被拒绝且记录不变；不重置时钟、不改写者身份、不丢弃旧数据。
+- [x] **R06-C-3 损坏本机记录与错误文案**（`web/host.js`、`web/index.html`、`web/app.css`）：启动时用 `view` 探测损坏本机记录；首页显示「本机记录无法读取」面板，写明原件原样保留、未被覆盖或自动重置，并提供「下载原始记录备份」（`rounds-damaged-record-*.txt`，逐字节原件）；继续/导入/导航与导出被禁用，继续、导入与写入路径返回明确错误；「新建巡检」弹出「替换损坏的本机记录？」确认后才替换。新增 `invalid_number`、`clock_exhausted`、`counter_exhausted` 中文提示，失败导入不弹预览、不写存储、不误报成功。
+- [x] **R06-C-4 回归测试**：`integer_safety_test.mbt` 7 例——正常样本 clock 3→4；2^53+1 精确与最大减一一次写入后拒绝；最大时钟只读可导出；越界/负数/超长/非数字时钟在所有导入路径被拒且失败后合法合并仍可；字段戳、标签计数、v2 `del`/`compact` 序号与 v2 本机记录；标签计数到最大值拒绝 `add_tag`；0.1.0 固定样本、多设备编辑与 `del` 删除优先。`tools/integer_regression_test.cjs` 153 项直接针对 `web/rounds_core.js`。`tools/browser_test.cjs` 新增 `r06c` 六组用例并纳入全量套件（7→8 场景）；计数断言同步 7→14（`tools/verify_deploy.sh`、`.github/workflows/ci.yml`、文档），CI 与 `tools/verify.sh` 增加整数回归步骤。
+- [x] **R06-C-5 部署制品与 Service Worker**：`web/sw.js` 缓存版本 `moonbit-rounds-v6` → `v7`，保留 R06-A 更新生命周期（没有 `skipWaiting`）；`web/rounds_core.js` 重建为 `a839fb0ea72dd7ee2a0b08cb2635af919dca27080f587f086068a2dcf2723b5b`；`bash tools/deploy_manifest.sh` 重新生成 `deploy/artifacts.sha256`（7 项，5 个文件哈希变化），`bash tools/verify_deploy.sh` 七项全部 `[ok]`；H09 历史清单 `docs/evidence/artifacts.sha256` 保持原样。
+- [x] **R06-C-6 验证**：`moon check` 0 warnings/0 errors（`moon clean` 后重跑）、`moon test` 14/14、固定 0.1.0 样本 `SHA256SUMS` 通过、`bash tools/make_samples.sh` 三份样本哈希与原来相同、`bash tools/build_web.sh` 与清单逐字节一致、`node tools/integer_regression_test.cjs` 153 项通过、`node tools/browser_test.cjs --screenshots docs/screenshots` 八场景通过（Windows Node v22.21.0 + Chrome 159.0.8154.113，截图 01–22 重拍、新增 23–27）、`bash tools/verify_deploy.sh` 通过。日志 `docs/evidence/r06c_after_fix.log`、`r06c_counterexample_after.log`、`r06c_full_suite.log`，干净副本见接续记录。
+- [x] **R06-C-7 文档**：本记录、`docs/REPRODUCE.md`（新增整数边界回归与第 11 条浏览器套件说明、计数与干净副本描述）、`README.md`（第一次打开后的整数/损坏记录说明、验证命令与 14/14）、`docs/ACCEPTANCE.md`（R06-C 段）、`docs/UPGRADE.md`（当前依赖与测试计数）、`docs/evidence/README.md`。
+
+修复后实测（`docs/evidence/r06c_counterexample_after.log`）：`clock 3` → 4；`clock 9223372036854775807` 导入成功、`set_status` 返回 `clock_exhausted`、原记录可读（3 项待检）且可导出；`clock 18446744073709551617`、`clock -1`、字段戳越界/负数均返回 `invalid_number`。
+
+**干净副本复核（2026-12-25）**：`git archive 275766d` 解到 `/tmp/r06c_clean`（不含 `.git`、`_build`、`.mooncakes` 与 `node_modules`），按 CI 的 MoonBit 步骤逐步执行：`moon check` 0 warnings/0 errors、`moon test` 14/14、`bash tools/make_upgrade_fixtures.sh` 从公开 0.1.0 重生成的固定样本与提交树逐字节相同并 `SHA256SUMS` 通过、`bash tools/build_web.sh` 重建的 `web/rounds_core.js` 为 `a839fb0e…`（与清单一致）、`bash tools/make_samples.sh` 三份样本哈希不变、`node tools/integer_regression_test.cjs` 153 项通过、`bash tools/deploy_manifest.sh` 在干净副本中生成的清单与 `deploy/artifacts.sha256` 逐字节相同、`bash tools/verify_deploy.sh` 在所有可执行项上通过；随后用干净副本自己的 `tools/browser_test.cjs`（`\\wsl.localhost\…` 的 UNC 路径，Windows Node v22.21.0 + Chrome 159.0.8154.113）跑完整套件，八个场景通过（含 `r06c`）。日志 [docs/evidence/r06c_clean_ci.log](docs/evidence/r06c_clean_ci.log)。
+
+**缺口与说明**：① 上游 `moonbit-crdt@0.2.0` 的整数解析与时钟回绕只在巡记应用边界被拦截（依赖必须保持正式 0.2.0，不引入本地路径）；最大时钟的交班文件交到任何设备都无法继续写入，这是数据本身的限制，页面提示新建巡检单或导入另一张单，不自动重置；② 损坏本机记录不会自动修复，只原样保留并给出备份下载与显式新建路径；③ H09 历史清单对当前树仍在 `web/rounds_core.js` 上失败（预期，未改）；④ 远程 GitHub Actions 因分支未推送未运行，本地按 CI 同等步骤与干净副本复核。
+
+**接续记录（2026-12-25）**：R06-C 完成。代码、测试、Service Worker 版本、部署清单与 CI 为提交 `529ae4f`（`Task: R06-C`）；实测记录、文档、截图与证据日志为提交 `275766d`；干净副本复核日志与接续记录的最后更新为随后的文档提交。分支 `feat/r06-first-run-offline` 仍只有本地提交，未推送、未合并、未部署 Pages、未发布包、未向外部人员发送消息。下一条可执行动作：高级规划者验收 R06-C（以及是否推进负责人部署验收与后续顺序）。外部依赖不变：真人试用反馈（上游 Issue #46）；R07–R09 范围待规划者给出。

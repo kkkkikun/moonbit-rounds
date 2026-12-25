@@ -1,0 +1,18 @@
+=== R06-C counterexamples after fix: working tree web/rounds_core.js ===
+core: /home/kikun/Competition/moonbit-rounds/web/rounds_core.js
+=== clock 3
+import_new: moonbit-crdt-board-local | version 1 | writer tester | clock 3
+set_status: moonbit-crdt-board-local | version 1 | writer tester | clock 4
+view head: ROUND	round-demo	3	1	1	2	all	tester
+=== clock 9223372036854775807
+import_new: moonbit-crdt-board-local | version 1 | writer tester | clock 9223372036854775807
+set_status: ERR	clock_exhausted	logical clock is at the largest Int64; this device can read and export but cannot write again
+view(original record) head: ROUND	round-demo	3	0	0	3	all	tester
+=== clock 18446744073709551617
+import_new: ERR	invalid_number	file contains a negative or out-of-range number
+set_status: ERR	invalid_record	local record is not valid
+view(original record) head: ERR	invalid_record	local record is not valid
+--- clock -1 => ERR	invalid_number	file contains a negative or out-of-range number
+--- title stamp 9223372036854775808 => ERR	invalid_number	file contains a negative or out-of-range number
+--- title stamp -1 => ERR	invalid_number	file contains a negative or out-of-range number
+rc=0

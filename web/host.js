@@ -11,9 +11,21 @@
   const KEY = "current";
   const LOCK_NAME = "rounds-record-current";
   const WRITER_KEY = "rounds.deviceWriter";
+  const GUIDE_KEY = "rounds.guideDismissed";
   const DEFAULT_ITEMS = ["东门", "机柜", "备用电源"];
   const STATUS_LABEL = { pending: "○ 待检", ok: "✓ 正常", issue: "! 异常" };
   const STATUS_TEXT = { pending: "待检", ok: "正常", issue: "异常" };
+  // The offline copy's state, in words.  `ready` is only ever set from the
+  // service worker's answer about what is in its cache.
+  const OFFLINE_LABEL = {
+    pending: "检测中",
+    preparing: "准备中",
+    ready: "已就绪",
+    failed: "失败",
+    unsupported: "不可用",
+  };
+  const OFFLINE_ACTIVATE_TIMEOUT_MS = 20000;
+  const OFFLINE_STATUS_TIMEOUT_MS = 5000;
   const ERROR_TEXT = {
     invalid_record: "本机记录无法读取",
     invalid_status: "状态只能是待检、正常或异常",
@@ -26,6 +38,9 @@
     invalid_writer: "本机身份无效",
     invalid_doc: "巡检单号无效",
     invalid_file_or_title: "文件中的检查项字段无效",
+    invalid_number: "交班文件里的数字无效或超出范围，不能导入",
+    clock_exhausted: "本机记录的逻辑时钟已达最大值，无法继续写入。仍可查看和导出本单；如需继续巡检，请更换数据文件（新建巡检单，或导入另一张巡检单的交班文件）。",
+    counter_exhausted: "本机记录的异常描述计数已达最大值，无法继续添加标签。仍可查看和导出本单；如需继续巡检，请更换数据文件（新建巡检单，或导入另一张巡检单的交班文件）。",
   };
 
   const params = new URLSearchParams(location.search);
@@ -50,9 +65,209 @@
   let writeQueue = Promise.resolve();
   let modalHandler = null;
   let previewBase = null;
+  let offlineState = { status: "pending", version: null, detail: "" };
+  let swRegistration = null;
+  // The version of the newest worker whose cache is complete: announced by
+  // that worker when its install finishes, or read from the waiting worker by
+  // a page opened later.  While pages on the previous version are open the
+  // new worker waits and the two differ; once the last page on the old
+  // version is closed the new one takes over and they agree again.
+  let installedVersion = null;
+  // R06-C: the stored record was kept as it was but cannot be read (a
+  // malformed number, an unknown status or another form of damage).  Nothing
+  // is overwritten or reset automatically; the home page explains how to take
+  // a raw backup and how to start over.
+  let recordDamaged = false;
 
   function $(id) {
     return document.getElementById(id);
+  }
+
+  // --- offline readiness and network status (R06) -------------------------
+  function renderStatusStrip() {
+    const online = navigator.onLine;
+    const network = $("network-value");
+    if (network) network.textContent = online ? "联网" : "离线";
+    const networkChip = $("chip-network");
+    if (networkChip) networkChip.dataset.state = online ? "online" : "offline";
+    const chip = $("chip-offline");
+    if (!chip) return;
+    chip.dataset.state = offlineState.status;
+    const value = $("offline-value");
+    value.textContent = OFFLINE_LABEL[offlineState.status] || offlineState.status;
+    if (offlineState.status === "ready" && offlineState.version !== null) {
+      value.textContent += "（缓存 v" + offlineState.version + "）";
+    }
+    let note = "";
+    if (offlineState.status === "failed") {
+      note = "离线资源准备失败：" + (offlineState.detail || "原因未知") +
+        "。联网时可以继续使用，但现在断网后将无法打开本页。";
+    } else if (offlineState.status === "unsupported") {
+      note = "此环境不支持离线缓存：联网时可以继续使用，断网后将无法打开本页。";
+    } else if (offlineState.status !== "ready") {
+      note = "离线资源尚未就绪：就绪之前断网将无法打开本页。";
+    } else if (!online) {
+      note = "当前离线：离线资源已就绪，本机记录照常保存到本机。";
+    } else if (installedVersion !== null && installedVersion !== String(offlineState.version)) {
+      note = "离线资源有新版本（缓存 v" + installedVersion + "）：当前页面继续使用缓存 v" +
+        offlineState.version + "，不会被刷新；关闭所有巡记页面后重新打开即生效。";
+    }
+    const noteNode = $("offline-note");
+    noteNode.textContent = note;
+    noteNode.hidden = note === "";
+    noteNode.dataset.state = offlineState.status;
+    $("offline-retry").hidden = offlineState.status !== "failed";
+    document.body.dataset.offlineReady = offlineState.status;
+  }
+
+  function setOffline(status, version, detail) {
+    offlineState = { status: status, version: version, detail: detail || "" };
+    renderStatusStrip();
+  }
+
+  function errorText(error) {
+    return error && error.message ? error.message : String(error);
+  }
+
+  // Asks one worker what is really in its cache.
+  function askOfflineStatus(worker, timeoutMs) {
+    return new Promise((resolve) => {
+      if (!worker) {
+        resolve(null);
+        return;
+      }
+      const channel = new MessageChannel();
+      const timer = setTimeout(() => resolve(null), timeoutMs);
+      channel.port1.onmessage = (event) => {
+        clearTimeout(timer);
+        const data = event.data || {};
+        resolve(data.type === "offline-status" ? data : null);
+      };
+      worker.postMessage({ type: "offline-status" }, [channel.port2]);
+    });
+  }
+
+  // Resolves with the active worker; rejects with the reason when the
+  // installing worker gives up (an asset that failed to download) and no
+  // worker is in control, or when nothing activates in time.  A failed
+  // update leaves the previous version in control, and that one answers.
+  function waitForActiveWorker(registration, timeoutMs) {
+    return new Promise((resolve, reject) => {
+      let settled = false;
+      const timer = setTimeout(() => finish(new Error("Service Worker 安装超时")), timeoutMs);
+      function finish(value) {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        if (value instanceof Error) reject(value);
+        else resolve(value);
+      }
+      function check() {
+        const worker = registration.active || navigator.serviceWorker.controller;
+        if (worker) finish(worker);
+      }
+      function gaveUp() {
+        return !registration.active && !navigator.serviceWorker.controller;
+      }
+      function watch(worker) {
+        if (!worker) return;
+        if (worker.state === "redundant") {
+          if (gaveUp()) finish(new Error("Service Worker 安装失败（有离线资源未能下载）"));
+          return;
+        }
+        worker.addEventListener("statechange", () => {
+          if (worker.state === "activated") check();
+          else if (worker.state === "redundant" && gaveUp()) {
+            finish(new Error("Service Worker 安装失败（有离线资源未能下载）"));
+          }
+        });
+      }
+      watch(registration.installing);
+      registration.addEventListener("updatefound", () => watch(registration.installing));
+      check();
+    });
+  }
+
+  async function prepareOffline() {
+    if (!("serviceWorker" in navigator) ||
+        !(location.protocol === "http:" || location.protocol === "https:")) {
+      setOffline("unsupported", null, "");
+      return;
+    }
+    if (offlineState.status !== "ready") setOffline("preparing", null, "");
+    try {
+      // The worker in control answers first: what it has cached is the state
+      // right now, whatever looking for an update then does.
+      const controlling = navigator.serviceWorker.controller;
+      if (controlling) {
+        const current = await askOfflineStatus(controlling, OFFLINE_STATUS_TIMEOUT_MS);
+        if (current && current.ready) setOffline("ready", current.version, "");
+      }
+      swRegistration = await navigator.serviceWorker.register("./sw.js");
+      swRegistration.addEventListener("controllerchange", refreshOfflineStatus);
+      // A page served from the offline copy does not make the browser look
+      // for a new worker by itself; ask explicitly, so an update is found
+      // while online and the state shown follows the version in control.
+      swRegistration.update().catch(() => {});
+      const worker = await waitForActiveWorker(swRegistration, OFFLINE_ACTIVATE_TIMEOUT_MS);
+      const status = await askOfflineStatus(worker, OFFLINE_STATUS_TIMEOUT_MS);
+      if (!status) throw new Error("读不到离线资源状态");
+      if (!status.ready) throw new Error("缓存未写入：" + (status.missing || []).join("、"));
+      setOffline("ready", status.version, "");
+      await noteWaitingVersion();
+    } catch (error) {
+      setOffline("failed", null, errorText(error));
+    }
+  }
+
+  // A newer version may be complete and waiting for the pages on the old one
+  // (R06-A).  Pages that were open when it installed heard its announcement;
+  // a page opened later asks the waiting worker directly, so it also learns
+  // that it runs on the old version.  Nothing here refreshes the page: it
+  // keeps the version it started with until it is closed, and the new
+  // version takes over once the last page on the old one is gone.
+  async function noteWaitingVersion() {
+    const waiting = swRegistration && swRegistration.waiting;
+    if (!waiting) return;
+    const status = await askOfflineStatus(waiting, OFFLINE_STATUS_TIMEOUT_MS);
+    if (status && status.ready) {
+      installedVersion = String(status.version);
+      renderStatusStrip();
+    }
+  }
+
+  // The worker in control changed — the first install claiming this page, or
+  // a new version that took over once no page on the old one was left.  The
+  // state is re-read from the worker in control; once it is the new version
+  // the two agree and the note about a waiting version goes away.
+  async function refreshOfflineStatus() {
+    const worker = (swRegistration && swRegistration.active) || navigator.serviceWorker.controller;
+    const status = await askOfflineStatus(worker, OFFLINE_STATUS_TIMEOUT_MS);
+    if (status && status.ready) setOffline("ready", status.version, "");
+    else setOffline("failed", status ? status.version : null,
+      status ? "缓存未写入：" + (status.missing || []).join("、") : "读不到离线资源状态");
+  }
+
+  function retryOffline() {
+    if (swRegistration) {
+      swRegistration.update().catch(() => {});
+    }
+    prepareOffline();
+  }
+
+  // --- first-run guide -------------------------------------------------------
+  function guideDismissed() {
+    try {
+      return localStorage.getItem(GUIDE_KEY) === "1";
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function renderGuide(hasDoc) {
+    const guide = $("first-run-guide");
+    if (!guide) return;
+    guide.hidden = hasDoc || guideDismissed();
   }
 
   function parseErr(text) {
@@ -485,23 +700,27 @@
   }
 
   function renderStatuses() {
-    const savedText = saveState.status === "saved"
-      ? "已保存到本机 " + formatTime(saveState.at)
-      : saveState.status === "saving"
-        ? "正在保存到本机…"
-        : saveState.status === "failed"
-          ? "未保存到本机：" + saveState.message
-          : "尚未保存到本机";
-    const saveStateAttr = saveState.status === "failed" ? "failed"
-      : saveState.status === "saved" && savedRecord === currentRecord ? "saved"
-        : saveState.status === "saving" ? "saving" : "pending";
+    const savedText = recordDamaged
+      ? "本机记录无法读取；原始记录已原样保留"
+      : saveState.status === "saved"
+        ? "已保存到本机 " + formatTime(saveState.at)
+        : saveState.status === "saving"
+          ? "正在保存到本机…"
+          : saveState.status === "failed"
+            ? "未保存到本机：" + saveState.message
+            : "尚未保存到本机";
+    const saveStateAttr = recordDamaged ? "failed"
+      : saveState.status === "failed" ? "failed"
+        : saveState.status === "saved" && savedRecord === currentRecord ? "saved"
+          : saveState.status === "saving" ? "saving" : "pending";
     for (const id of ["save-status", "handover-save-status", "home-save-status"]) {
       const node = $(id);
       if (!node) continue;
       node.textContent = savedText;
       node.dataset.state = saveStateAttr;
     }
-    const showRetry = saveState.status === "failed" && currentRecord !== "" && !readonly && !conflict;
+    const showRetry = saveState.status === "failed" && currentRecord !== "" && !readonly &&
+      !conflict && !recordDamaged;
     for (const id of ["retry-save", "handover-retry-save"]) {
       const node = $(id);
       if (!node) continue;
@@ -518,9 +737,18 @@
     }
     const handoverExport = $("handover-export-status");
     if (handoverExport) handoverExport.textContent = exportText;
+    // The home page shows the same two facts side by side: saved on this
+    // device is one thing, a handover file handed over is another.
+    const homeExport = $("home-export-status");
+    if (homeExport) {
+      homeExport.textContent = "交班文件：" + exportText;
+      homeExport.dataset.state = !recordDamaged && lastExport.at &&
+        lastExport.record === savedRecord && savedRecord === currentRecord &&
+        saveState.status === "saved" ? "saved" : "pending";
+    }
     const exportBtn = $("export-btn");
     if (exportBtn) {
-      exportBtn.disabled = !currentRecord || saveState.status !== "saved" ||
+      exportBtn.disabled = recordDamaged || !currentRecord || saveState.status !== "saved" ||
         savedRecord !== currentRecord;
     }
   }
@@ -531,21 +759,33 @@
     banner.textContent = conflict
       ? "本机记录已在其他标签页更新，本页只读。请刷新后继续。"
       : "本机记录已在另一个标签页打开，本页只读。请关闭其他标签页后刷新。";
-    const noDoc = currentRecord === "";
+    const usableDoc = currentRecord !== "" && !recordDamaged;
     $("new-round-btn").disabled = inputDisabled();
-    $("continue-btn").disabled = noDoc || lockPending;
-    $("home-import-btn").disabled = inputDisabled();
-    $("handover-import-btn").disabled = inputDisabled();
+    $("continue-btn").disabled = !usableDoc || lockPending;
+    $("home-import-btn").disabled = inputDisabled() || recordDamaged;
+    $("handover-import-btn").disabled = inputDisabled() || recordDamaged;
     for (const btn of document.querySelectorAll(".nav-btn")) {
-      if (btn.dataset.route !== "home") btn.disabled = noDoc;
+      if (btn.dataset.route !== "home") btn.disabled = !usableDoc;
     }
   }
 
   function renderAll() {
     if (!core) return;
     const hasDoc = currentRecord !== "";
+    renderGuide(hasDoc);
+    const damagedPanel = $("damaged-record");
+    if (damagedPanel) damagedPanel.hidden = !recordDamaged;
     $("home-empty").hidden = hasDoc;
-    $("home-current").hidden = !hasDoc;
+    $("home-current").hidden = !hasDoc || recordDamaged;
+    if (recordDamaged) {
+      docInfo = null;
+      $("item-list").textContent = "";
+      $("handover-issues").textContent = "";
+      $("handover-pending").textContent = "";
+      updateControls();
+      renderStatuses();
+      return;
+    }
     if (!hasDoc) {
       docInfo = null;
       $("item-list").textContent = "";
@@ -628,7 +868,7 @@
   }
 
   function setRoute(next) {
-    if (next !== "home" && currentRecord === "") next = "home";
+    if (next !== "home" && (currentRecord === "" || recordDamaged)) next = "home";
     route = next;
     $("home-view").hidden = route !== "home";
     $("list-view").hidden = route !== "list";
@@ -740,10 +980,21 @@
     }
     const proceed = async () => {
       closeModal();
+      recordDamaged = false;
       await commitRecord(record);
       setRoute("list");
     };
-    if (currentRecord !== "") {
+    if (recordDamaged) {
+      const body = document.createElement("div");
+      const p = document.createElement("p");
+      p.textContent = "本机记录已损坏，无法读取。新建将替换本机记录，原始损坏记录不再保留在本机。";
+      const p2 = document.createElement("p");
+      p2.className = "muted";
+      p2.textContent = "如需留存原始记录，请先取消并点「下载原始记录备份」。";
+      body.appendChild(p);
+      body.appendChild(p2);
+      openModal("替换损坏的本机记录？", body, "新建并替换", proceed);
+    } else if (currentRecord !== "") {
       const body = document.createElement("div");
       const p = document.createElement("p");
       p.textContent = "本机已有巡检单（" + (docInfo ? docInfo.doc : "当前单据") +
@@ -762,6 +1013,13 @@
   async function handleImportFile(file) {
     clearMessage();
     if (!file) return;
+    if (recordDamaged) {
+      showMessage(
+        "本机记录已损坏，无法合并导入。请先下载原始记录备份并新建巡检，或换用另一台设备导入交班文件。",
+        "error",
+      );
+      return;
+    }
     let snapshot = "";
     try {
       snapshot = await file.text();
@@ -871,12 +1129,36 @@
     showMessage("已导出交班文件：" + filename, "ok");
   }
 
+  // R06-C: the damaged stored record is kept exactly as it is; this only lets
+  // the user download those original bytes for inspection before deciding to
+  // start over.  It is not a handover file (it carries the local identity).
+  function exportDamagedRecord() {
+    clearMessage();
+    if (!recordDamaged || !currentRecord) {
+      showMessage("没有可导出的原始本机记录", "error");
+      return;
+    }
+    const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+    const filename = "rounds-damaged-record-" + stamp + ".txt";
+    const blob = new Blob([currentRecord], { type: "text/plain;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1500);
+    showMessage("已导出原始记录备份：" + filename, "ok");
+  }
+
   function bindEvents() {
     $("new-round-btn").addEventListener("click", confirmNewRound);
     $("continue-btn").addEventListener("click", () => setRoute("list"));
     $("home-import-btn").addEventListener("click", () => $("import-file").click());
     $("handover-import-btn").addEventListener("click", () => $("import-file").click());
     $("export-btn").addEventListener("click", exportHandover);
+    $("export-raw-btn").addEventListener("click", exportDamagedRecord);
     $("retry-save").addEventListener("click", retrySave);
     $("handover-retry-save").addEventListener("click", retrySave);
     $("import-file").addEventListener("change", async (event) => {
@@ -901,6 +1183,29 @@
       if (handler) handler();
     });
     window.addEventListener("beforeunload", () => releaseLock());
+    $("offline-retry").addEventListener("click", retryOffline);
+    $("guide-dismiss").addEventListener("click", () => {
+      try {
+        localStorage.setItem(GUIDE_KEY, "1");
+      } catch (e) {}
+      renderGuide(currentRecord !== "");
+    });
+    window.addEventListener("online", renderStatusStrip);
+    window.addEventListener("offline", renderStatusStrip);
+    if (navigator.serviceWorker) {
+      // A worker announces its version once its cache is complete: for the
+      // very first install that is the version about to activate, for an
+      // update the version waiting for the pages on the old one.  The
+      // announcement may arrive before or after this page has asked the
+      // worker in control for its state, so it is only recorded here.
+      navigator.serviceWorker.addEventListener("message", (event) => {
+        const data = event.data;
+        if (data && data.type === "offline-installed") {
+          installedVersion = String(data.version);
+          renderStatusStrip();
+        }
+      });
+    }
   }
 
   async function init() {
@@ -911,9 +1216,8 @@
     }
     writer = getWriter();
     bindEvents();
-    if ("serviceWorker" in navigator && (location.protocol === "http:" || location.protocol === "https:")) {
-      navigator.serviceWorker.register("./sw.js").catch(() => {});
-    }
+    renderStatusStrip();
+    prepareOffline();
     try {
       db = await openDb();
       const stored = await loadStored();
@@ -926,8 +1230,10 @@
         currentRecord = stored.record;
         savedRecord = stored.record;
         savedAt = stored.savedAt || null;
+        recordDamaged = !!parseErr(core.view(stored.record, "all"));
         saveState = { status: "saved", at: savedAt, message: "" };
       } else {
+        recordDamaged = false;
         saveState = { status: "idle", at: null, message: "" };
       }
       renderAll();

@@ -370,6 +370,67 @@ p { margin: 0 0 8px; }
 .preview-kind.new { color: var(--accent); }
 .preview-kind.changed { color: var(--warn); }
 
+/* R06: the status strip states four different facts; each chip says its
+   state in words as well as in colour. */
+.status-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.status-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  font-size: 12px;
+  line-height: 1.2;
+}
+.status-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--muted);
+  flex: none;
+}
+.status-name { color: var(--muted); font-weight: 600; }
+.status-value { font-weight: 750; }
+.status-chip[data-state="online"] .status-dot,
+.status-chip[data-state="ready"] .status-dot { background: var(--accent); }
+.status-chip[data-state="ready"] .status-value { color: var(--ok-ink); }
+.status-chip[data-state="offline"] .status-dot { background: var(--pending-ink); }
+.status-chip[data-state="offline"] .status-value { color: var(--pending-ink); }
+.status-chip[data-state="preparing"] .status-dot,
+.status-chip[data-state="pending"] .status-dot { background: #c98a12; }
+.status-chip[data-state="preparing"] .status-value,
+.status-chip[data-state="pending"] .status-value { color: #6b4a00; }
+.status-chip[data-state="failed"] .status-dot,
+.status-chip[data-state="unsupported"] .status-dot { background: var(--warn); }
+.status-chip[data-state="failed"] .status-value,
+.status-chip[data-state="unsupported"] .status-value { color: var(--warn); }
+.status-note {
+  margin: 0 0 10px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  font-size: 12px;
+  background: var(--pending-soft);
+  color: var(--pending-ink);
+}
+.status-note[data-state="failed"],
+.status-note[data-state="unsupported"] { background: var(--warn-soft); color: var(--warn); font-weight: 600; }
+.guide-card { border-left: 4px solid var(--accent); }
+.damaged-card { border-left: 4px solid var(--warn); background: var(--warn-soft); }
+.damaged-card h2 { margin: 0 0 8px; font-size: 17px; color: var(--warn); }
+.damaged-card p { margin: 0 0 8px; font-size: 14px; }
+.guide-steps { margin: 0 0 10px; padding-left: 20px; font-size: 14px; }
+.guide-steps li { margin-bottom: 6px; }
+.home-notes { margin: 4px 0 0; line-height: 1.6; }
+.home-notes a, .guide-card a { color: var(--accent); font-weight: 700; }
+
 @media (min-width: 600px) {
   .topbar { padding: 14px 24px; }
   .app { padding-top: 20px; }

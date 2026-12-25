@@ -1,0 +1,18 @@
+=== R06-C counterexamples before fix: baseline ac7afa8 web/rounds_core.js ===
+core: /tmp/r06c_before/web/rounds_core.js
+=== clock 3
+import_new: moonbit-crdt-board-local | version 1 | writer tester | clock 3
+set_status: moonbit-crdt-board-local | version 1 | writer tester | clock 4
+view head: ROUND	round-demo	3	1	1	2	all	tester
+=== clock 9223372036854775807
+import_new: moonbit-crdt-board-local | version 1 | writer tester | clock 9223372036854775807
+set_status: moonbit-crdt-board-local | version 1 | writer tester | clock -9223372036854775808
+view head: ROUND	round-demo	3	0	0	3	all	tester
+=== clock 18446744073709551617
+import_new: moonbit-crdt-board-local | version 1 | writer tester | clock 1
+set_status: moonbit-crdt-board-local | version 1 | writer tester | clock 2
+view head: ROUND	round-demo	3	1	1	2	all	tester
+--- clock -1 => moonbit-crdt-board-local | version 1 | writer tester | clock 0
+--- title stamp 9223372036854775808 => moonbit-crdt-board-local | version 1 | writer tester | clock 3
+--- title stamp -1 => moonbit-crdt-board-local | version 1 | writer tester | clock 3
+rc=0

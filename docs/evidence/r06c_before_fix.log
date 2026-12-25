@@ -1,0 +1,29 @@
+=== R06-C before fix: baseline ac7afa8 + new regressions ===
+commit: ac7afa864aff1a2d86965d76eb99264983d01cc1
+--- moon check ---
+Using cached kkkkikun/moonbit-crdt@0.2.0
+Finished. moon: ran 4 tasks, now up to date
+moon check rc=0
+--- moon test ---
+[kkkkikun/moonbit-rounds] test integer_safety_test.mbt:105 ("R06-C: numbers above 2^53 stay exact and max-1 allows one write") failed: integer_safety_test.mbt:126:3-129:4@kkkkikun/moonbit-rounds FAILED: `"" != "clock_exhausted"`
+diff:
+-"" +"clock_exhausted"
+[kkkkikun/moonbit-rounds] test integer_safety_test.mbt:156 ("R06-C: a legal record at Int64 max reads and exports, writes refused") failed: integer_safety_test.mbt:165:3-168:4@kkkkikun/moonbit-rounds FAILED: `"" != "clock_exhausted"`
+diff:
+-"" +"clock_exhausted"
+[kkkkikun/moonbit-rounds] test integer_safety_test.mbt:189 ("R06-C: out-of-range and negative clocks are rejected at every import path") failed: integer_safety_test.mbt:202:5-202:94@kkkkikun/moonbit-rounds FAILED: `"" != "invalid_number"`
+diff:
+-"" +"invalid_number"
+[kkkkikun/moonbit-rounds] test integer_safety_test.mbt:253 ("R06-C: field stamps, tag counts, del and compact sequence numbers are checked") failed: integer_safety_test.mbt:273:5-273:94@kkkkikun/moonbit-rounds FAILED: `"" != "invalid_number"`
+diff:
+-"" +"invalid_number"
+[kkkkikun/moonbit-rounds] test integer_safety_test.mbt:298 ("R06-C: tag counter at max refuses add_tag, other writes still work") failed: integer_safety_test.mbt:304:3-307:4@kkkkikun/moonbit-rounds FAILED: `"" != "counter_exhausted"`
+diff:
+-"" +"counter_exhausted"
+Total tests: 14, passed: 9, failed: 5.
+moon test rc=2
+--- node tools/integer_regression_test.cjs ---
+[ok] normal sample: clock 3 -> 4, status changed
+[ok] 2^53 + 1 stays exact through import and write
+[fail] integer regression: assertion failed: set_status at max refused expected "clock_exhausted" got ""
+node rc=1

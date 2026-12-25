@@ -18,7 +18,7 @@
 只使用 Mooncakes 上真实公开的版本，仓库当前公开基线为 `0.1.0`：
 
 - 固定样本：`samples/upgrade/0.1.0/local_record.txt`、`snapshot.txt`，由消费者临时模块安装公开 `kkkkikun/moonbit-crdt@0.1.0` 后经 `Session::save_local()` / `export_snapshot()` 生成，命令 `bash tools/make_upgrade_fixtures.sh`，校验 `samples/upgrade/0.1.0/SHA256SUMS`，生成记录 `docs/evidence/h07_fixture_generation.log`。
-- 长期测试源码：`upgrade_migration_test.mbt`，内嵌上述固定字节，只调用公开 API。当前 `moon.mod` 解析公开 `0.1.0`，`moon test` 7/7（基线回归）。
+- 长期测试源码：`upgrade_migration_test.mbt`，内嵌上述固定字节，只调用公开 API。当前 `moon.mod` 解析公开 `0.2.0`，`moon test` 14/14（含 `upgrade_migration_test.mbt` 固定 0.1.0 样本迁移与 R06-C 的 7 例整数安全回归）。
 - 正式 0.2.0 升级步骤（待 0.2.0 真正发布后执行，当前不可标记完成）：把 `moon.mod` 依赖改为公开 `kkkkikun/moonbit-crdt@0.2.0`，`moon check`、`moon test`（同一 `upgrade_migration_test.mbt` 读取固定 0.1.0 样本并恢复/编辑/重启/双端合并）、`bash tools/build_web.sh`、浏览器双端交班复验，并更新 R04 状态。
 
 ### 正式 0.2.0 升级复验清单（H11，仅准备，未执行）
@@ -34,7 +34,7 @@ cd /home/kikun/Competition/moonbit-rounds
 #    禁止引用上游源码、本地路径候选或内部实现。
 moon tree                              # 必须解析到 registry kkkkikun/moonbit-crdt@0.2.0（非 workspace 候选）
 moon check                             # 0 warnings / 0 errors
-moon test                              # 7/7，含 upgrade_migration_test.mbt 固定 0.1.0 样本迁移
+moon test                              # 14/14，含 upgrade_migration_test.mbt 固定 0.1.0 样本迁移
 ( cd samples/upgrade/0.1.0 && sha256sum -c SHA256SUMS )
 bash tools/build_web.sh                # 记录 web/rounds_core.js SHA-256
 bash tools/make_samples.sh             # 记录 samples/*.rounds SHA-256

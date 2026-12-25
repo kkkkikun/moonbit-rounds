@@ -1,0 +1,13 @@
+[r06a] update lifecycle: first install, a waiting update with two tabs, takeover after the last tab, a failed update
+[r06a] case 1: first install activates while the page is open
+[r06a] case 2: with two tabs open, the new version installs and waits
+[r06a] case 3: left open, the waiting state is stable
+[r06a] case 3b: a page opened during the wait also runs on the old version and says so
+[r06a] case 4: one tab closed, the other still edits and saves
+[r06a] case 4b: refreshing the last old page keeps it on the old version
+[r06a] case 5: after the last tab closes, the new version takes over
+[r06a] the new version is the active worker 1120 ms after the last tab closed
+[r06a] case 6: offline reload on the new version restores the saved work
+[r06a] case 7: a new version that cannot install leaves the old version in service
+[r06a] ok
+[ok] browser tests passed (1 scenarios), temp=C:\Users\kikun\AppData\Local\Temp\rounds-browser-VinwoG

@@ -142,12 +142,364 @@ fn tags_key(tags : Array[String]) -> String {
   buf.to_string()
 }
 
+// R06-C: integer safety at the application boundary.
+//
+// The published kkkkikun/moonbit-crdt@0.2.0 decoder parses every integer
+// digit by digit without a range check and lets the logical clock wrap at
+// Int64 max.  The domain therefore checks every integer field of the two
+// persisted formats it exchanges — clock (snapshot clock hint and local write
+// progress), deletion and compaction sequence numbers, title/column field
+// stamps and tag counters — before calling the library, and refuses a write
+// that would need a number beyond Int64 max.  Only format validation happens
+// here; all merge and CRDT semantics stay in the published package.
+
+const INT64_MAX_TEXT : Int64 = 9223372036854775807L
+
+const SNAPSHOT_HEADER : String = "moonbit-crdt-board-snapshot"
+
+const LOCAL_HEADER : String = "moonbit-crdt-board-local"
+
+///|
+/// Tri-state result of scanning one persisted format for its integer fields.
+priv enum IntegerScan {
+  IntegersOk
+  IntegersInvalid
+  ShapeNotRecognized
+}
+
+///|
+/// Parses a non-negative decimal integer that fits an Int64 without going
+/// through a JS Number: digit by digit, refusing any sign, non-digit or the
+/// digit that would carry past 9223372036854775807.
+fn parse_nonneg_int64(s : String) -> Int64? {
+  let units = s.code_units()
+  if units.length() == 0 {
+    return None
+  }
+  let mut value = 0L
+  let mut i = 0
+  while i < units.length() {
+    let d = units[i]
+    if d < 48 || d > 57 {
+      return None
+    }
+    let digit = d.to_int64() - 48L
+    if value > (INT64_MAX_TEXT - digit) / 10L {
+      return None
+    }
+    value = value * 10L + digit
+    i = i + 1
+  }
+  Some(value)
+}
+
+///|
+fn is_nonneg_int64(s : String) -> Bool {
+  match parse_nonneg_int64(s) {
+    Some(_) => true
+    None => false
+  }
+}
+
+///|
+fn format_lines(text : String) -> Array[String] {
+  let out : Array[String] = []
+  for line in text.split("\n").iter() {
+    out.push(line.to_owned())
+  }
+  out
+}
+
+///|
+fn format_fields(line : String) -> Array[String] {
+  let out : Array[String] = []
+  for part in line.split(" ").iter() {
+    out.push(part.to_owned())
+  }
+  out
+}
+
+///|
+fn join_format_lines(lines : Array[String], start : Int, sep : String) -> String {
+  let buf = StringBuilder()
+  let mut first = true
+  let mut i = start
+  while i < lines.length() {
+    if first {
+      first = false
+    } else {
+      buf.write_string(sep)
+    }
+    buf.write_string(lines[i])
+    i = i + 1
+  }
+  buf.to_string()
+}
+
+///|
+/// Scans an exchangeable snapshot following the published 0.2.0 decoder's
+/// layout, but accepts only non-negative Int64 numbers (clock, deletion and
+/// compaction sequence numbers, title/column stamps and tag counters).  Shape
+/// problems are left to the library decoder, which rejects them as malformed;
+/// this scanner only reports numbers the library would wrap.
+fn scan_snapshot_integers(text : String) -> IntegerScan {
+  let lines = format_lines(text)
+  if lines.length() < 2 || lines[0] != SNAPSHOT_HEADER {
+    return ShapeNotRecognized
+  }
+  let version_fields = format_fields(lines[1])
+  if version_fields.length() != 2 || version_fields[0] != "version" {
+    return ShapeNotRecognized
+  }
+  let v2 = if version_fields[1] == "2" {
+    true
+  } else if version_fields[1] == "1" {
+    false
+  } else {
+    return ShapeNotRecognized
+  }
+  if lines.length() < 4 {
+    return ShapeNotRecognized
+  }
+  let doc_fields = format_fields(lines[2])
+  if doc_fields.length() != 2 || doc_fields[0] != "doc" {
+    return ShapeNotRecognized
+  }
+  let clock_fields = format_fields(lines[3])
+  if clock_fields.length() != 2 || clock_fields[0] != "clock" {
+    return ShapeNotRecognized
+  }
+  if !is_nonneg_int64(clock_fields[1]) {
+    return IntegersInvalid
+  }
+  let mut i = 4
+  let mut saw_end = false
+  while i < lines.length() {
+    let line = lines[i]
+    if line.length() == 0 {
+      i = i + 1
+      continue
+    }
+    if line == "end" {
+      saw_end = true
+      i = i + 1
+      break
+    }
+    let fields = format_fields(line)
+    if fields.length() == 0 {
+      return ShapeNotRecognized
+    }
+    if fields[0] == "del" {
+      if fields.length() != 2 && fields.length() != 4 {
+        return ShapeNotRecognized
+      }
+      if fields.length() == 4 {
+        if !v2 {
+          return ShapeNotRecognized
+        }
+        if !is_nonneg_int64(fields[3]) {
+          return IntegersInvalid
+        }
+      }
+      i = i + 1
+    } else if fields[0] == "compact" {
+      if !v2 || fields.length() != 3 {
+        return ShapeNotRecognized
+      }
+      if !is_nonneg_int64(fields[2]) {
+        return IntegersInvalid
+      }
+      i = i + 1
+    } else if fields[0] == "card" {
+      if fields.length() != 2 {
+        return ShapeNotRecognized
+      }
+      i = i + 1
+      if i >= lines.length() {
+        return ShapeNotRecognized
+      }
+      let title_fields = format_fields(lines[i])
+      if title_fields.length() != 5 || title_fields[0] != "title" {
+        return ShapeNotRecognized
+      }
+      if !is_nonneg_int64(title_fields[1]) || !is_nonneg_int64(title_fields[2]) {
+        return IntegersInvalid
+      }
+      i = i + 1
+      if i >= lines.length() {
+        return ShapeNotRecognized
+      }
+      let column_fields = format_fields(lines[i])
+      if column_fields.length() != 5 || column_fields[0] != "column" {
+        return ShapeNotRecognized
+      }
+      if !is_nonneg_int64(column_fields[1]) || !is_nonneg_int64(column_fields[2]) {
+        return IntegersInvalid
+      }
+      i = i + 1
+      while i < lines.length() {
+        let tag_fields = format_fields(lines[i])
+        if tag_fields.length() == 0 ||
+          (tag_fields[0] != "taglive" && tag_fields[0] != "tagdead" &&
+          tag_fields[0] != "tagcount") {
+          break
+        }
+        if tag_fields[0] == "taglive" || tag_fields[0] == "tagdead" {
+          if tag_fields.length() < 3 {
+            return ShapeNotRecognized
+          }
+        } else {
+          if tag_fields.length() != 3 {
+            return ShapeNotRecognized
+          }
+          if !is_nonneg_int64(tag_fields[2]) {
+            return IntegersInvalid
+          }
+        }
+        i = i + 1
+      }
+    } else {
+      return ShapeNotRecognized
+    }
+  }
+  if !saw_end {
+    return ShapeNotRecognized
+  }
+  while i < lines.length() {
+    if lines[i].length() != 0 {
+      return ShapeNotRecognized
+    }
+    i = i + 1
+  }
+  IntegersOk
+}
+
+///|
+/// Same check for a local recovery record: the writer clock (write progress),
+/// the v2 envelope's compaction sequence numbers and the embedded snapshot.
+fn scan_local_record_integers(text : String) -> IntegerScan {
+  let lines = format_lines(text)
+  if lines.length() < 6 || lines[0] != LOCAL_HEADER {
+    return ShapeNotRecognized
+  }
+  let version_fields = format_fields(lines[1])
+  if version_fields.length() != 2 || version_fields[0] != "version" {
+    return ShapeNotRecognized
+  }
+  let v2 = if version_fields[1] == "2" {
+    true
+  } else if version_fields[1] == "1" {
+    false
+  } else {
+    return ShapeNotRecognized
+  }
+  let writer_fields = format_fields(lines[2])
+  if writer_fields.length() != 2 || writer_fields[0] != "writer" {
+    return ShapeNotRecognized
+  }
+  let clock_fields = format_fields(lines[3])
+  if clock_fields.length() != 2 || clock_fields[0] != "clock" {
+    return ShapeNotRecognized
+  }
+  if !is_nonneg_int64(clock_fields[1]) {
+    return IntegersInvalid
+  }
+  let mut snapshot_at = 4
+  if v2 {
+    while snapshot_at < lines.length() {
+      let fields = format_fields(lines[snapshot_at])
+      if fields.length() == 3 && fields[0] == "compact" {
+        if !is_nonneg_int64(fields[2]) {
+          return IntegersInvalid
+        }
+        snapshot_at = snapshot_at + 1
+      } else {
+        break
+      }
+    }
+  }
+  if snapshot_at >= lines.length() || lines[snapshot_at] != "snapshot" {
+    return ShapeNotRecognized
+  }
+  let embedded = join_format_lines(lines, snapshot_at + 1, "\n")
+  scan_snapshot_integers(embedded)
+}
+
+///|
+fn snapshot_number_check(snapshot : String) -> String? {
+  match scan_snapshot_integers(snapshot) {
+    IntegersInvalid =>
+      Some(err("invalid_number", "file contains a negative or out-of-range number"))
+    _ => None
+  }
+}
+
+///|
+fn clock_exhausted_error() -> String {
+  err(
+    "clock_exhausted",
+    "logical clock is at the largest Int64; this device can read and export but cannot write again",
+  )
+}
+
+///|
+fn counter_exhausted_error() -> String {
+  err(
+    "counter_exhausted",
+    "tag counter is at the largest Int64; a tag cannot be added without wrapping",
+  )
+}
+
+///|
+fn session_clock_exhausted(session : @moonbit-crdt.Session) -> Bool {
+  session.clock() >= INT64_MAX_TEXT
+}
+
+///|
+/// Reads this card's tag counter for `writer` from an already validated local
+/// record, so `add_tag` can refuse before the library wraps the counter.
+fn tag_counter_for(
+  record : String,
+  card_id : String,
+  writer : String,
+) -> Int64? {
+  let lines = format_lines(record)
+  let mut snapshot_at = 4
+  while snapshot_at < lines.length() && lines[snapshot_at] != "snapshot" {
+    snapshot_at = snapshot_at + 1
+  }
+  if snapshot_at >= lines.length() {
+    return None
+  }
+  let escaped_id = @moonbit-crdt.escape_field(card_id)
+  let escaped_writer = @moonbit-crdt.escape_field(writer)
+  let mut inside = false
+  let mut i = snapshot_at + 1
+  while i < lines.length() {
+    let fields = format_fields(lines[i])
+    if fields.length() == 2 && fields[0] == "card" {
+      inside = fields[1] == escaped_id
+    } else if fields.length() == 3 && fields[0] == "tagcount" && inside &&
+      fields[1] == escaped_writer {
+      return parse_nonneg_int64(fields[2])
+    } else if fields.length() == 1 && fields[0] == "end" {
+      inside = false
+    }
+    i = i + 1
+  }
+  None
+}
+
 ///|
 fn load_session(record : String) -> @moonbit-crdt.Session? {
-  match @moonbit-crdt.decode_local(record) {
-    @moonbit-crdt.LocalResult::Restored(saved) =>
-      Some(@moonbit-crdt.Session::restore(saved))
-    @moonbit-crdt.LocalResult::LocalFailed(_) => None
+  match scan_local_record_integers(record) {
+    IntegersOk =>
+      match @moonbit-crdt.decode_local(record) {
+        @moonbit-crdt.LocalResult::Restored(saved) =>
+          Some(@moonbit-crdt.Session::restore(saved))
+        @moonbit-crdt.LocalResult::LocalFailed(_) => None
+      }
+    _ => None
   }
 }
 
@@ -257,6 +609,9 @@ pub fn set_status(record : String, card_id : String, status : String) -> String 
       return record
     }
   }
+  if session_clock_exhausted(session) {
+    return clock_exhausted_error()
+  }
   if session.move_card(card_id, status) {
     session.save_local()
   } else {
@@ -280,6 +635,9 @@ pub fn rename_item(record : String, card_id : String, title : String) -> String 
     Some(card) => if card.title() == cleaned {
       return record
     }
+  }
+  if session_clock_exhausted(session) {
+    return clock_exhausted_error()
   }
   if session.rename_card(card_id, cleaned) {
     session.save_local()
@@ -305,6 +663,15 @@ pub fn add_tag(record : String, card_id : String, tag : String) -> String {
       return record
     }
   }
+  match tag_counter_for(record, card_id, session.writer()) {
+    Some(counter) => if counter >= INT64_MAX_TEXT {
+      return counter_exhausted_error()
+    }
+    None => ()
+  }
+  if session_clock_exhausted(session) {
+    return clock_exhausted_error()
+  }
   if session.add_tag(card_id, cleaned) {
     session.save_local()
   } else {
@@ -328,6 +695,9 @@ pub fn remove_tag(record : String, card_id : String, tag : String) -> String {
     Some(card) => if !card.has_tag(cleaned) {
       return record
     }
+  }
+  if session_clock_exhausted(session) {
+    return clock_exhausted_error()
   }
   if session.remove_tag(card_id, cleaned) {
     session.save_local()
@@ -439,6 +809,10 @@ pub fn preview_import(record : String, incoming : String) -> String {
     Some(s) => s
     None => return err("invalid_record", "local record is not valid")
   }
+  match snapshot_number_check(incoming) {
+    Some(message) => return message
+    None => ()
+  }
   match temp.receive_snapshot(incoming) {
     @moonbit-crdt.ReceiveResult::Rejected(e) =>
       return err(snapshot_error_code(e), "file cannot be merged: " + e.message())
@@ -502,6 +876,10 @@ pub fn apply_import(record : String, incoming : String) -> String {
     Some(s) => s
     None => return err("invalid_record", "local record is not valid")
   }
+  match snapshot_number_check(incoming) {
+    Some(message) => return message
+    None => ()
+  }
   match session.receive_snapshot(incoming) {
     @moonbit-crdt.ReceiveResult::Rejected(e) =>
       return err(snapshot_error_code(e), "file cannot be merged: " + e.message())
@@ -520,6 +898,10 @@ pub fn apply_import(record : String, incoming : String) -> String {
 pub fn preview_new(snapshot : String, writer : String) -> String {
   if !valid_label(writer) {
     return err("invalid_writer", "writer identity is empty or contains control characters")
+  }
+  match snapshot_number_check(snapshot) {
+    Some(message) => return message
+    None => ()
   }
   let board = match @moonbit-crdt.decode_snapshot(snapshot) {
     @moonbit-crdt.SnapshotResult::Decoded(board) => board
@@ -565,6 +947,10 @@ pub fn preview_new(snapshot : String, writer : String) -> String {
 pub fn import_new(snapshot : String, writer : String) -> String {
   if !valid_label(writer) {
     return err("invalid_writer", "writer identity is empty or contains control characters")
+  }
+  match snapshot_number_check(snapshot) {
+    Some(message) => return message
+    None => ()
   }
   let board = match @moonbit-crdt.decode_snapshot(snapshot) {
     @moonbit-crdt.SnapshotResult::Decoded(board) => board

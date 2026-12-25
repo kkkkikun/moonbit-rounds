@@ -1,0 +1,54 @@
+[r02] offline editing, restart, storage failure, tab lock
+[r02] ok
+[r03] two isolated browsers, file handover, preview/cancel/confirm, invalid files
+[r03] invalid file: corrupt
+[r03] invalid file: invalid-status
+[r03] invalid file: empty-title
+[r03] ok
+[h01] concurrent record writes, stale tabs, no Web Locks, import/new, retry, restart
+[h01] case 1: two blank tabs sharing one record lock
+[h01] case 2: concurrent blank create without Web Locks
+[h01] case 3: old tab stale write without Web Locks
+[h01] case 4: import and new-round race without Web Locks
+[h01] case 5: storage failure and retry
+[h01] ok
+[h02] extra concurrency and failure regressions
+[h02] case 1: rapid sequential edits in one tab
+[h02] case 2: repeated storage failure then retry
+[h02] case 3: import first then stale new round
+[h02] case 4: lock release and tab recovery
+[h02] ok
+[h06] service worker cache isolation, upgrade and offline old-page reload
+[h06] case 1: activation preserves foreign caches and removes only owned history
+[h06] case 2: reads stay within the app cache
+[h06] case 3: version upgrade waits for the old page, then serves the next page offline
+[h06] ok
+[r06] first-run guide, real offline readiness, network vs offline, save vs export, failure recovery
+[r06] case 1: first load shows the guide and the real offline state
+[r06] case 2: local save and file export are two different facts
+[r06] case 3: network offline while offline resources are ready
+[r06] case 4: slow network keeps preparing until the cache is written
+[r06] case 5: a failed cache write is reported and can be retried
+[r06] case 6: service worker update
+[r06] ok
+[r06a] update lifecycle: first install, a waiting update with two tabs, takeover after the last tab, a failed update
+[r06a] case 1: first install activates while the page is open
+[r06a] case 2: with two tabs open, the new version installs and waits
+[r06a] case 3: left open, the waiting state is stable
+[r06a] case 3b: a page opened during the wait also runs on the old version and says so
+[r06a] case 4: one tab closed, the other still edits and saves
+[r06a] case 4b: refreshing the last old page keeps it on the old version
+[r06a] case 5: after the last tab closes, the new version takes over
+[r06a] the new version is the active worker 1100 ms after the last tab closed
+[r06a] case 6: offline reload on the new version restores the saved work
+[r06a] case 7: a new version that cannot install leaves the old version in service
+[r06a] ok
+[r06c] integer boundary, damaged local record, delete-wins
+[r06c] case 1: first import of malformed integer files on a blank device
+[r06c] case 2: malformed integer files with an existing local record
+[r06c] case 3: max - 1 reaches Int64 max, then writes are refused
+[r06c] case 3b: legal record at Int64 max imports read-only
+[r06c] case 4: damaged local record is preserved with recovery instructions
+[r06c] case 5: multi-device edits and delete-wins
+[r06c] ok
+[ok] browser tests passed (8 scenarios), temp=C:\Users\kikun\AppData\Local\Temp\rounds-browser-OOcPUx

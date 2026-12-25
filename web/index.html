@@ -9,7 +9,7 @@
   <link rel="icon" href="./icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="./app.css">
 </head>
-<body data-ready="0">
+<body data-ready="0" data-offline-ready="pending">
   <header class="topbar">
     <div class="brand">
       <span class="brand-mark" aria-hidden="true">巡</span>
@@ -26,10 +26,43 @@
   <main id="app" class="app">
     <div id="message" class="message" role="alert" hidden></div>
 
+    <section id="status-strip" class="status-strip" aria-label="本机状态" aria-live="polite">
+      <div id="chip-network" class="status-chip" data-state="online" title="浏览器报告的网络连接状态。联网不代表断网后还能打开本页。">
+        <span class="status-dot" aria-hidden="true"></span>
+        <span class="status-name">网络</span>
+        <span id="network-value" class="status-value">检测中</span>
+      </div>
+      <div id="chip-offline" class="status-chip" data-state="pending" title="断网后能否打开本页。只有 Service Worker 已激活且全部离线资源写入缓存时才是已就绪。">
+        <span class="status-dot" aria-hidden="true"></span>
+        <span class="status-name">离线可用</span>
+        <span id="offline-value" class="status-value">检测中</span>
+      </div>
+      <button id="offline-retry" class="btn btn-small btn-warn" type="button" hidden>重试</button>
+    </section>
+    <p id="offline-note" class="status-note" data-state="pending" hidden></p>
+
     <section id="home-view" class="view" aria-label="首页">
+      <div id="first-run-guide" class="card guide-card" hidden>
+        <h2>第一次用巡记</h2>
+        <ol class="guide-steps">
+          <li>点「新建巡检」建一张巡检单，逐项标记正常或异常，异常可以加描述。</li>
+          <li>断网也能用：上方「离线可用」显示<b>已就绪</b>后，断网刷新或关掉浏览器再打开都能继续巡检。</li>
+          <li>交班靠文件：在「交班」页导出交班文件，另一台设备导入；两台设备各自改过后，互相导入一次对方的文件即可合并。</li>
+        </ol>
+        <p class="muted small">体验请使用模拟数据。交班文件含明文，只与可信设备交换。</p>
+        <button id="guide-dismiss" class="btn btn-block" type="button">知道了</button>
+      </div>
+
       <div class="card intro-card">
         <h2>一张巡检单，两台设备交班</h2>
         <p class="muted">断网也能检查与记录；交班时用文件双向交换，集中查看异常与未检项。</p>
+      </div>
+
+      <div id="damaged-record" class="card damaged-card" role="alert" hidden>
+        <h2>本机记录无法读取</h2>
+        <p>本机保存的记录已损坏或包含无效内容，无法打开。原始记录仍原样保留在本机，没有被覆盖，也没有被自动重置。</p>
+        <p class="muted small">恢复办法：先点「下载原始记录备份」保存原件（备份含本机身份，仅供排查，请勿交给他人）；需要重新开始时点「新建巡检」，确认后会替换本机记录。在备份或新建之前，请不要清除浏览器站点数据。</p>
+        <button id="export-raw-btn" class="btn btn-block" type="button">下载原始记录备份</button>
       </div>
 
       <div id="home-empty" class="card empty-card">
@@ -47,6 +80,7 @@
         </div>
         <p id="home-summary" class="summary-line"></p>
         <p id="home-save-status" class="save-line"></p>
+        <p id="home-export-status" class="save-line"></p>
       </div>
 
       <div class="home-actions">
@@ -54,6 +88,7 @@
         <button id="continue-btn" class="btn btn-block" type="button" disabled>继续上次巡检</button>
         <button id="home-import-btn" class="btn btn-block" type="button">导入交班文件</button>
       </div>
+      <p class="muted small home-notes">体验请使用模拟数据，不要录入真实巡检内容；交班文件含明文，只与可信设备交换。<a id="feedback-link" href="https://github.com/kkkkikun/moonbit-crdt/issues/46" target="_blank" rel="noopener noreferrer">试用反馈</a>（请勿附上真实巡检数据）</p>
     </section>
 
     <section id="list-view" class="view" aria-label="巡检清单" hidden>

@@ -1,0 +1,9 @@
+# R06 checks (2026-12-22, WSL Ubuntu 22.04, moon 0.1.20261126)
+$ moon tree | grep moonbit-crdt
+└─ kkkkikun/moonbit-crdt -> kkkkikun/moonbit-crdt@0.2.0
+$ moon check
+Finished. moon: no work to do
+$ moon test
+Total tests: 7, passed: 7, failed: 0.
+$ git diff --stat 55ca2b5 5a867b5 -- web/rounds_core.js '*.mbt'
+(empty: no MoonBit source, generated core script or dependency changed)
