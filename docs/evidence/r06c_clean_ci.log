@@ -1,0 +1,138 @@
+=== R06-C clean-copy verification ===
+commit: 275766d7837732816c29db451e5d199e9c90809a (docs(r06): 记录 R06-C 反例修复、整数边界覆盖与验收)
+date(UTC): 2026-12-25 07:57:33
+--- moon version --all ---
+moon 0.1.20261126 (ccd306a 2026-11-26) ~/.moon/bin/moon
+moonc v1.0.0-rc1+3c0520448 (2026-11-26) ~/.moon/bin/moonc
+moonrun 0.1.20261126 (ccd306a 2026-11-26) ~/.moon/bin/moonrun
+v18.20.8
+Python 3.10.12
+--- moon tree ---
+kkkkikun/moonbit-rounds@0.1.0 (local /tmp/r06c_clean):
+└─ kkkkikun/moonbit-crdt -> kkkkikun/moonbit-crdt@0.2.0
+--- moon check ---
+Using cached kkkkikun/moonbit-crdt@0.2.0
+Finished. moon: ran 4 tasks, now up to date
+moon check rc=0
+--- moon test ---
+Total tests: 14, passed: 14, failed: 0.
+moon test rc=0
+--- fixed 0.1.0 fixtures: regenerate from published 0.1.0 and compare ---
+Registry index updated successfully
+Using cached kkkkikun/moonbit-crdt@0.1.0
+generated samples/upgrade/0.1.0 from published kkkkikun/moonbit-crdt@0.1.0
+c3b183c51bb75111376ba7c77cd7c88ba2e7fde0e575ee6aef394e57e07b3fb8  /tmp/r06c_clean/samples/upgrade/0.1.0/local_record.txt
+3733e55aa3b349eef369f792e178703dcb4462ec13ac9c5f573c576f8f195ecd  /tmp/r06c_clean/samples/upgrade/0.1.0/snapshot.txt
+make_upgrade_fixtures rc=0
+[ok] regenerated 0.1.0 fixtures are byte-identical to the committed ones
+local_record.txt: OK
+snapshot.txt: OK
+--- build web bundle from source ---
+Finished. moon: no work to do
+Finished. moon: ran 4 tasks, now up to date
+Artifacts:
+  kkkkikun/moonbit-rounds/cmd/web  js  /tmp/r06c_clean/_build/js/debug/build/cmd/web/web.js
+built web/rounds_core.js
+build_web rc=0
+a839fb0ea72dd7ee2a0b08cb2635af919dca27080f587f086068a2dcf2723b5b  web/rounds_core.js
+--- regenerate synthetic samples ---
+generated samples/*.rounds
+make_samples rc=0
+4f1887ef356c8b9e2b5e400622077e2a8acc410d9ed42f1a5fad836149c00909  samples/round-initial.rounds
+0fffee203c6d732b3f51ffac82c5e43720d2b2820023d5bdfff6bab3df100f43  samples/invalid-status.rounds
+ded63e8d4a508455dfe66a90067e088a31bac5fecab33d90014c2e4333aa4368  samples/empty-title.rounds
+--- integer regression against web/rounds_core.js ---
+[ok] normal sample: clock 3 -> 4, status changed
+[ok] 2^53 + 1 stays exact through import and write
+[ok] Int64 max - 1: one write reaches max, later writes refused without wrapping
+[ok] Int64 max: readable and exportable, writes refused
+[ok] max + 1, 2^64 + 1, negative, overlong clocks refused; existing record merges normally
+[ok] field stamps, tag counts, del and compact sequence numbers checked
+[ok] tag counter at max refuses add_tag; clock still works
+[ok] damaged local records rejected by every path
+[ok] 0.1.0 fixtures, multi-device edits and delete-wins
+[ok] integer regression passed (153 checks)
+integer regression rc=0
+--- deploy manifest reproducibility ---
+wrote /tmp/r06c_clean_deploy.sha256 (7 files)
+[ok] deploy/artifacts.sha256 is reproducible byte for byte in the clean copy
+--- verify_deploy.sh (clean copy, no .git) ---
+[ok] every listed file matches deploy/artifacts.sha256 (7 files)
+[ok] deploy/artifacts.sha256 lists exactly the files under web/
+[ok] dependency is the published moonbit-crdt@0.2.0
+[ok] the fixed 0.1.0 upgrade samples verify
+Finished. moon: no work to do
+Finished. moon: no work to do
+[ok] every listed file matches deploy/artifacts.sha256 (7 files)
+[ok] deploy/artifacts.sha256 lists exactly the files under web/
+[ok] web/rounds_core.js rebuilt from the current source is byte-identical to the listed one
+[ok] moon test 14/14 (includes the 0.1.0 upgrade and R06-C integer-safety tests)
+[ok] deployment candidate verified against deploy/artifacts.sha256
+verify_deploy rc=0
+--- clean copy selected file hashes ---
+594fa1c62150b8a93f34631ef58c579ebbad063bdae51d9a1739f20f76e46944  tools/browser_test.cjs
+4beca1deb5b411792a3e78b56f7387c0e4ebe2e3554e3630c2a49c550d355ef3  tools/integer_regression_test.cjs
+1dcd692f049f35bdca81113fea37984b7d86136524cc01162653cddb2d8b3b5e  web/sw.js
+6288e85143615510fe37bf2bba77f2440c6b85cbab1642cabdb332fabd1358ea  web/host.js
+5bc8a6183ca22a845069fbe2085df7578bef20f9e676f9d06af18c5a6ccede93  web/index.html
+a839fb0ea72dd7ee2a0b08cb2635af919dca27080f587f086068a2dcf2723b5b  web/rounds_core.js
+f52c5a8261ed5a2a8df02378693209d1bee9900cde829d847be61046499a6e44  deploy/artifacts.sha256
+
+=== browser suite from the clean copy (Windows Node v22.21.0 + Chrome 159.0.8154.113) ===
+command: node //wsl.localhost/Ubuntu-22.04/tmp/r06c_clean/tools/browser_test.cjs
+[r02] offline editing, restart, storage failure, tab lock
+[r02] ok
+[r03] two isolated browsers, file handover, preview/cancel/confirm, invalid files
+[r03] invalid file: corrupt
+[r03] invalid file: invalid-status
+[r03] invalid file: empty-title
+[r03] ok
+[h01] concurrent record writes, stale tabs, no Web Locks, import/new, retry, restart
+[h01] case 1: two blank tabs sharing one record lock
+[h01] case 2: concurrent blank create without Web Locks
+[h01] case 3: old tab stale write without Web Locks
+[h01] case 4: import and new-round race without Web Locks
+[h01] case 5: storage failure and retry
+[h01] ok
+[h02] extra concurrency and failure regressions
+[h02] case 1: rapid sequential edits in one tab
+[h02] case 2: repeated storage failure then retry
+[h02] case 3: import first then stale new round
+[h02] case 4: lock release and tab recovery
+[h02] ok
+[h06] service worker cache isolation, upgrade and offline old-page reload
+[h06] case 1: activation preserves foreign caches and removes only owned history
+[h06] case 2: reads stay within the app cache
+[h06] case 3: version upgrade waits for the old page, then serves the next page offline
+[h06] ok
+[r06] first-run guide, real offline readiness, network vs offline, save vs export, failure recovery
+[r06] case 1: first load shows the guide and the real offline state
+[r06] case 2: local save and file export are two different facts
+[r06] case 3: network offline while offline resources are ready
+[r06] case 4: slow network keeps preparing until the cache is written
+[r06] case 5: a failed cache write is reported and can be retried
+[r06] case 6: service worker update
+[r06] ok
+[r06a] update lifecycle: first install, a waiting update with two tabs, takeover after the last tab, a failed update
+[r06a] case 1: first install activates while the page is open
+[r06a] case 2: with two tabs open, the new version installs and waits
+[r06a] case 3: left open, the waiting state is stable
+[r06a] case 3b: a page opened during the wait also runs on the old version and says so
+[r06a] case 4: one tab closed, the other still edits and saves
+[r06a] case 4b: refreshing the last old page keeps it on the old version
+[r06a] case 5: after the last tab closes, the new version takes over
+[r06a] the new version is the active worker 1133 ms after the last tab closed
+[r06a] case 6: offline reload on the new version restores the saved work
+[r06a] case 7: a new version that cannot install leaves the old version in service
+[r06a] ok
+[r06c] integer boundary, damaged local record, delete-wins
+[r06c] case 1: first import of malformed integer files on a blank device
+[r06c] case 2: malformed integer files with an existing local record
+[r06c] case 3: max - 1 reaches Int64 max, then writes are refused
+[r06c] case 3b: legal record at Int64 max imports read-only
+[r06c] case 4: damaged local record is preserved with recovery instructions
+[r06c] case 5: multi-device edits and delete-wins
+[r06c] ok
+[ok] browser tests passed (8 scenarios), temp=C:\Users\kikun\AppData\Local\Temp\rounds-browser-lbHEix
+
+=== clean-copy verification finished: moon check 0 warnings/0 errors, moon test 14/14, fixed fixtures regenerated identical, integer regression 153 checks, 8 browser scenarios ===

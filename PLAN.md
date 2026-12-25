@@ -142,6 +142,8 @@
 
 修复后实测（`docs/evidence/r06c_counterexample_after.log`）：`clock 3` → 4；`clock 9223372036854775807` 导入成功、`set_status` 返回 `clock_exhausted`、原记录可读（3 项待检）且可导出；`clock 18446744073709551617`、`clock -1`、字段戳越界/负数均返回 `invalid_number`。
 
+**干净副本复核（2026-12-25）**：`git archive 275766d` 解到 `/tmp/r06c_clean`（不含 `.git`、`_build`、`.mooncakes` 与 `node_modules`），按 CI 的 MoonBit 步骤逐步执行：`moon check` 0 warnings/0 errors、`moon test` 14/14、`bash tools/make_upgrade_fixtures.sh` 从公开 0.1.0 重生成的固定样本与提交树逐字节相同并 `SHA256SUMS` 通过、`bash tools/build_web.sh` 重建的 `web/rounds_core.js` 为 `a839fb0e…`（与清单一致）、`bash tools/make_samples.sh` 三份样本哈希不变、`node tools/integer_regression_test.cjs` 153 项通过、`bash tools/deploy_manifest.sh` 在干净副本中生成的清单与 `deploy/artifacts.sha256` 逐字节相同、`bash tools/verify_deploy.sh` 在所有可执行项上通过；随后用干净副本自己的 `tools/browser_test.cjs`（`\\wsl.localhost\…` 的 UNC 路径，Windows Node v22.21.0 + Chrome 159.0.8154.113）跑完整套件，八个场景通过（含 `r06c`）。日志 [docs/evidence/r06c_clean_ci.log](docs/evidence/r06c_clean_ci.log)。
+
 **缺口与说明**：① 上游 `moonbit-crdt@0.2.0` 的整数解析与时钟回绕只在巡记应用边界被拦截（依赖必须保持正式 0.2.0，不引入本地路径）；最大时钟的交班文件交到任何设备都无法继续写入，这是数据本身的限制，页面提示新建巡检单或导入另一张单，不自动重置；② 损坏本机记录不会自动修复，只原样保留并给出备份下载与显式新建路径；③ H09 历史清单对当前树仍在 `web/rounds_core.js` 上失败（预期，未改）；④ 远程 GitHub Actions 因分支未推送未运行，本地按 CI 同等步骤与干净副本复核。
 
-**接续记录（2026-12-25）**：R06-C 完成。代码、测试、Service Worker 版本、部署清单与 CI 为提交 `529ae4f`（`Task: R06-C`）；实测记录、文档、截图与证据日志在其后的文档提交。分支 `feat/r06-first-run-offline` 仍只有本地提交，未推送、未合并、未部署 Pages、未发布包、未向外部人员发送消息。下一条可执行动作：高级规划者验收 R06-C（以及是否推进负责人部署验收与后续顺序）。外部依赖不变：真人试用反馈（上游 Issue #46）；R07–R09 范围待规划者给出。
+**接续记录（2026-12-25）**：R06-C 完成。代码、测试、Service Worker 版本、部署清单与 CI 为提交 `529ae4f`（`Task: R06-C`）；实测记录、文档、截图与证据日志为提交 `275766d`；干净副本复核日志与接续记录的最后更新为随后的文档提交。分支 `feat/r06-first-run-offline` 仍只有本地提交，未推送、未合并、未部署 Pages、未发布包、未向外部人员发送消息。下一条可执行动作：高级规划者验收 R06-C（以及是否推进负责人部署验收与后续顺序）。外部依赖不变：真人试用反馈（上游 Issue #46）；R07–R09 范围待规划者给出。
