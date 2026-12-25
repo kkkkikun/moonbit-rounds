@@ -58,6 +58,13 @@
         <p class="muted">断网也能检查与记录；交班时用文件双向交换，集中查看异常与未检项。</p>
       </div>
 
+      <div id="damaged-record" class="card damaged-card" role="alert" hidden>
+        <h2>本机记录无法读取</h2>
+        <p>本机保存的记录已损坏或包含无效内容，无法打开。原始记录仍原样保留在本机，没有被覆盖，也没有被自动重置。</p>
+        <p class="muted small">恢复办法：先点「下载原始记录备份」保存原件（备份含本机身份，仅供排查，请勿交给他人）；需要重新开始时点「新建巡检」，确认后会替换本机记录。在备份或新建之前，请不要清除浏览器站点数据。</p>
+        <button id="export-raw-btn" class="btn btn-block" type="button">下载原始记录备份</button>
+      </div>
+
       <div id="home-empty" class="card empty-card">
         <p class="empty-title">尚未创建或导入巡检单</p>
         <p class="muted">新建一张巡检单，或导入同事导出的交班文件。第二台设备导入时会以本机新身份接收快照。</p>

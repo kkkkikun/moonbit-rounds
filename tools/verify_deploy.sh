@@ -16,7 +16,8 @@
 #   5. the fixed 0.1.0 upgrade samples still verify;
 #   6. web/rounds_core.js rebuilt from the current source is byte-identical
 #      (1 and 2 are repeated after the rebuild);
-#   7. moon test reports the asserted count (includes the 0.1.0 upgrade tests).
+#   7. moon test reports the asserted count (includes the 0.1.0 upgrade tests
+#      and the R06-C integer-safety tests).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 MANIFEST=deploy/artifacts.sha256
@@ -70,6 +71,6 @@ echo "[ok] web/rounds_core.js rebuilt from the current source is byte-identical 
 log="$(mktemp)"
 trap 'rm -f "$log"' EXIT
 moon test > "$log" 2>&1 || { cat "$log"; fail "moon test failed"; }
-grep -q "Total tests: 7, passed: 7, failed: 0." "$log" || { tail -n 5 "$log"; fail "moon test did not report 7/7"; }
-echo "[ok] moon test 7/7 (includes the 0.1.0 upgrade tests)"
+grep -q "Total tests: 14, passed: 14, failed: 0." "$log" || { tail -n 5 "$log"; fail "moon test did not report 14/14"; }
+echo "[ok] moon test 14/14 (includes the 0.1.0 upgrade and R06-C integer-safety tests)"
 echo "[ok] deployment candidate verified against $MANIFEST"

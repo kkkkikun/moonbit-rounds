@@ -423,6 +423,9 @@ p { margin: 0 0 8px; }
 .status-note[data-state="failed"],
 .status-note[data-state="unsupported"] { background: var(--warn-soft); color: var(--warn); font-weight: 600; }
 .guide-card { border-left: 4px solid var(--accent); }
+.damaged-card { border-left: 4px solid var(--warn); background: var(--warn-soft); }
+.damaged-card h2 { margin: 0 0 8px; font-size: 17px; color: var(--warn); }
+.damaged-card p { margin: 0 0 8px; font-size: 14px; }
 .guide-steps { margin: 0 0 10px; padding-left: 20px; font-size: 14px; }
 .guide-steps li { margin-bottom: 6px; }
 .home-notes { margin: 4px 0 0; line-height: 1.6; }

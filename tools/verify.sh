@@ -10,6 +10,7 @@ moon test
 bash tools/build_web.sh
 bash tools/make_samples.sh
 bash tools/verify_deploy.sh
+node tools/integer_regression_test.cjs
 if [ "${SKIP_BROWSER:-0}" != "1" ]; then
   node tools/browser_test.cjs "$@"
 fi

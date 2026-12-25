@@ -3951,6 +3951,9 @@ function _M0FP28kkkkikun14moonbit_2dcrdt13decode__local(text) {
   }
   return new _M0DTP28kkkkikun14moonbit_2dcrdt11LocalResult11LocalFailed(e);
 }
+function _M0MP28kkkkikun14moonbit_2dcrdt7Session5clock(self) {
+  return self.clock;
+}
 function _M0MP28kkkkikun14moonbit_2dcrdt5Board11is__deleted(self, id) {
   const _bind = _M0MPB3Map3getGsRP28kkkkikun14moonbit_2dcrdt9TombstoneE(self.deleted, id);
   return !(_bind === undefined);
@@ -5656,20 +5659,384 @@ function _M0FP28kkkkikun16moonbit_2drounds9tags__key(tags) {
   }
   return _M0MPB13StringBuilder10to__string(buf);
 }
-function _M0FP28kkkkikun16moonbit_2drounds13load__session(record) {
-  let saved;
-  _L: {
-    const _bind = _M0FP28kkkkikun14moonbit_2dcrdt13decode__local(record);
-    if (_bind.$tag === 0) {
-      const _Restored = _bind;
-      const _saved = _Restored._0;
-      saved = _saved;
-      break _L;
+function _M0FP28kkkkikun16moonbit_2drounds20parse__nonneg__int64(s) {
+  const units = _M0MPC16string6String11code__units(s);
+  if (_M0MPC15array9ArrayView6lengthGkE(units) === 0) {
+    return undefined;
+  }
+  const value = new _M0TPB8MutLocalGlE(0n);
+  const i = new _M0TPB8MutLocalGiE(0);
+  while (true) {
+    if (i.val < _M0MPC15array9ArrayView6lengthGkE(units)) {
+      const d = _M0MPC15array9ArrayView2atGkE(units, i.val);
+      if (d < 48 || d > 57) {
+        return undefined;
+      }
+      const digit = BigInt.asUintN(64, BigInt.asUintN(64, BigInt(d)) - 48n);
+      const _tmp = value.val;
+      if (10n === 0n) {
+        $panic();
+      }
+      if (BigInt.asIntN(64, _tmp) > BigInt.asIntN(64, BigInt.asUintN(64, BigInt.asIntN(64, BigInt.asUintN(64, 9223372036854775807n - digit)) / BigInt.asIntN(64, 10n)))) {
+        return undefined;
+      }
+      value.val = BigInt.asUintN(64, BigInt.asUintN(64, value.val * 10n) + digit);
+      i.val = i.val + 1 | 0;
+      continue;
     } else {
-      return undefined;
+      break;
     }
   }
-  return _M0MP28kkkkikun14moonbit_2dcrdt7Session7restore(saved);
+  return value.val;
+}
+function _M0FP28kkkkikun16moonbit_2drounds17is__nonneg__int64(s) {
+  const _bind = _M0FP28kkkkikun16moonbit_2drounds20parse__nonneg__int64(s);
+  return !(_bind === undefined);
+}
+function _M0FP28kkkkikun16moonbit_2drounds13format__lines(text) {
+  const out = new _M0TPB5ArrayGsE([], 0);
+  const _it = _M0MPB4Iter4iterGRPC16string10StringViewE(_M0MPC16string6String5split(text, new _M0TPC16string10StringView("\n", 0, 1)));
+  while (true) {
+    let line;
+    _L: {
+      const _bind = _M0MPB4Iter4nextGUsRPB5ArrayGsEEE(_it);
+      if (_bind === undefined) {
+        break;
+      } else {
+        const _Some = _bind;
+        const _line = _Some;
+        line = _line;
+        break _L;
+      }
+    }
+    _M0MPC15array5Array4pushGUssEE(out, _M0MPC16string10StringView9to__owned(line));
+    continue;
+  }
+  return out;
+}
+function _M0FP28kkkkikun16moonbit_2drounds14format__fields(line) {
+  const out = new _M0TPB5ArrayGsE([], 0);
+  const _it = _M0MPB4Iter4iterGRPC16string10StringViewE(_M0MPC16string6String5split(line, new _M0TPC16string10StringView(" ", 0, 1)));
+  while (true) {
+    let part;
+    _L: {
+      const _bind = _M0MPB4Iter4nextGUsRPB5ArrayGsEEE(_it);
+      if (_bind === undefined) {
+        break;
+      } else {
+        const _Some = _bind;
+        const _part = _Some;
+        part = _part;
+        break _L;
+      }
+    }
+    _M0MPC15array5Array4pushGUssEE(out, _M0MPC16string10StringView9to__owned(part));
+    continue;
+  }
+  return out;
+}
+function _M0FP28kkkkikun16moonbit_2drounds19join__format__lines(lines, start, sep) {
+  const buf = _M0MPB13StringBuilder21StringBuilder_2einner(8);
+  const first = new _M0TPB8MutLocalGbE(true);
+  const i = new _M0TPB8MutLocalGiE(start);
+  while (true) {
+    if (i.val < _M0MPC15array5Array6lengthGsE(lines)) {
+      if (first.val) {
+        first.val = false;
+      } else {
+        _M0IPB13StringBuilderPB6Logger13write__string(buf, sep);
+      }
+      _M0IPB13StringBuilderPB6Logger13write__string(buf, _M0MPC15array5Array2atGsE(lines, i.val));
+      i.val = i.val + 1 | 0;
+      continue;
+    } else {
+      break;
+    }
+  }
+  return _M0MPB13StringBuilder10to__string(buf);
+}
+function _M0FP28kkkkikun16moonbit_2drounds24scan__snapshot__integers(text) {
+  const lines = _M0FP28kkkkikun16moonbit_2drounds13format__lines(text);
+  if (_M0MPC15array5Array6lengthGsE(lines) < 2 || _M0IP016_24default__implPB2Eq10not__equalGsE(_M0MPC15array5Array2atGsE(lines, 0), "moonbit-crdt-board-snapshot")) {
+    return 2;
+  }
+  const version_fields = _M0FP28kkkkikun16moonbit_2drounds14format__fields(_M0MPC15array5Array2atGsE(lines, 1));
+  if (_M0MPC15array5Array6lengthGsE(version_fields) !== 2 || _M0IP016_24default__implPB2Eq10not__equalGsE(_M0MPC15array5Array2atGsE(version_fields, 0), "version")) {
+    return 2;
+  }
+  let v2;
+  if (_M0MPC15array5Array2atGsE(version_fields, 1) === "2") {
+    v2 = true;
+  } else {
+    if (_M0MPC15array5Array2atGsE(version_fields, 1) === "1") {
+      v2 = false;
+    } else {
+      return 2;
+    }
+  }
+  if (_M0MPC15array5Array6lengthGsE(lines) < 4) {
+    return 2;
+  }
+  const doc_fields = _M0FP28kkkkikun16moonbit_2drounds14format__fields(_M0MPC15array5Array2atGsE(lines, 2));
+  if (_M0MPC15array5Array6lengthGsE(doc_fields) !== 2 || _M0IP016_24default__implPB2Eq10not__equalGsE(_M0MPC15array5Array2atGsE(doc_fields, 0), "doc")) {
+    return 2;
+  }
+  const clock_fields = _M0FP28kkkkikun16moonbit_2drounds14format__fields(_M0MPC15array5Array2atGsE(lines, 3));
+  if (_M0MPC15array5Array6lengthGsE(clock_fields) !== 2 || _M0IP016_24default__implPB2Eq10not__equalGsE(_M0MPC15array5Array2atGsE(clock_fields, 0), "clock")) {
+    return 2;
+  }
+  if (!_M0FP28kkkkikun16moonbit_2drounds17is__nonneg__int64(_M0MPC15array5Array2atGsE(clock_fields, 1))) {
+    return 1;
+  }
+  const i = new _M0TPB8MutLocalGiE(4);
+  const saw_end = new _M0TPB8MutLocalGbE(false);
+  while (true) {
+    if (i.val < _M0MPC15array5Array6lengthGsE(lines)) {
+      const line = _M0MPC15array5Array2atGsE(lines, i.val);
+      if (line.length === 0) {
+        i.val = i.val + 1 | 0;
+        continue;
+      }
+      if (line === "end") {
+        saw_end.val = true;
+        i.val = i.val + 1 | 0;
+        break;
+      }
+      const fields = _M0FP28kkkkikun16moonbit_2drounds14format__fields(line);
+      if (_M0MPC15array5Array6lengthGsE(fields) === 0) {
+        return 2;
+      }
+      if (_M0MPC15array5Array2atGsE(fields, 0) === "del") {
+        if (_M0MPC15array5Array6lengthGsE(fields) !== 2 && _M0MPC15array5Array6lengthGsE(fields) !== 4) {
+          return 2;
+        }
+        if (_M0MPC15array5Array6lengthGsE(fields) === 4) {
+          if (!v2) {
+            return 2;
+          }
+          if (!_M0FP28kkkkikun16moonbit_2drounds17is__nonneg__int64(_M0MPC15array5Array2atGsE(fields, 3))) {
+            return 1;
+          }
+        }
+        i.val = i.val + 1 | 0;
+      } else {
+        if (_M0MPC15array5Array2atGsE(fields, 0) === "compact") {
+          if (!v2 || _M0MPC15array5Array6lengthGsE(fields) !== 3) {
+            return 2;
+          }
+          if (!_M0FP28kkkkikun16moonbit_2drounds17is__nonneg__int64(_M0MPC15array5Array2atGsE(fields, 2))) {
+            return 1;
+          }
+          i.val = i.val + 1 | 0;
+        } else {
+          if (_M0MPC15array5Array2atGsE(fields, 0) === "card") {
+            if (_M0MPC15array5Array6lengthGsE(fields) !== 2) {
+              return 2;
+            }
+            i.val = i.val + 1 | 0;
+            if (i.val >= _M0MPC15array5Array6lengthGsE(lines)) {
+              return 2;
+            }
+            const title_fields = _M0FP28kkkkikun16moonbit_2drounds14format__fields(_M0MPC15array5Array2atGsE(lines, i.val));
+            if (_M0MPC15array5Array6lengthGsE(title_fields) !== 5 || _M0IP016_24default__implPB2Eq10not__equalGsE(_M0MPC15array5Array2atGsE(title_fields, 0), "title")) {
+              return 2;
+            }
+            if (!_M0FP28kkkkikun16moonbit_2drounds17is__nonneg__int64(_M0MPC15array5Array2atGsE(title_fields, 1)) || !_M0FP28kkkkikun16moonbit_2drounds17is__nonneg__int64(_M0MPC15array5Array2atGsE(title_fields, 2))) {
+              return 1;
+            }
+            i.val = i.val + 1 | 0;
+            if (i.val >= _M0MPC15array5Array6lengthGsE(lines)) {
+              return 2;
+            }
+            const column_fields = _M0FP28kkkkikun16moonbit_2drounds14format__fields(_M0MPC15array5Array2atGsE(lines, i.val));
+            if (_M0MPC15array5Array6lengthGsE(column_fields) !== 5 || _M0IP016_24default__implPB2Eq10not__equalGsE(_M0MPC15array5Array2atGsE(column_fields, 0), "column")) {
+              return 2;
+            }
+            if (!_M0FP28kkkkikun16moonbit_2drounds17is__nonneg__int64(_M0MPC15array5Array2atGsE(column_fields, 1)) || !_M0FP28kkkkikun16moonbit_2drounds17is__nonneg__int64(_M0MPC15array5Array2atGsE(column_fields, 2))) {
+              return 1;
+            }
+            i.val = i.val + 1 | 0;
+            while (true) {
+              if (i.val < _M0MPC15array5Array6lengthGsE(lines)) {
+                const tag_fields = _M0FP28kkkkikun16moonbit_2drounds14format__fields(_M0MPC15array5Array2atGsE(lines, i.val));
+                if (_M0MPC15array5Array6lengthGsE(tag_fields) === 0 || _M0IP016_24default__implPB2Eq10not__equalGsE(_M0MPC15array5Array2atGsE(tag_fields, 0), "taglive") && (_M0IP016_24default__implPB2Eq10not__equalGsE(_M0MPC15array5Array2atGsE(tag_fields, 0), "tagdead") && _M0IP016_24default__implPB2Eq10not__equalGsE(_M0MPC15array5Array2atGsE(tag_fields, 0), "tagcount"))) {
+                  break;
+                }
+                if (_M0MPC15array5Array2atGsE(tag_fields, 0) === "taglive" || _M0MPC15array5Array2atGsE(tag_fields, 0) === "tagdead") {
+                  if (_M0MPC15array5Array6lengthGsE(tag_fields) < 3) {
+                    return 2;
+                  }
+                } else {
+                  if (_M0MPC15array5Array6lengthGsE(tag_fields) !== 3) {
+                    return 2;
+                  }
+                  if (!_M0FP28kkkkikun16moonbit_2drounds17is__nonneg__int64(_M0MPC15array5Array2atGsE(tag_fields, 2))) {
+                    return 1;
+                  }
+                }
+                i.val = i.val + 1 | 0;
+                continue;
+              } else {
+                break;
+              }
+            }
+          } else {
+            return 2;
+          }
+        }
+      }
+      continue;
+    } else {
+      break;
+    }
+  }
+  if (!saw_end.val) {
+    return 2;
+  }
+  while (true) {
+    if (i.val < _M0MPC15array5Array6lengthGsE(lines)) {
+      if (_M0MPC15array5Array2atGsE(lines, i.val).length !== 0) {
+        return 2;
+      }
+      i.val = i.val + 1 | 0;
+      continue;
+    } else {
+      break;
+    }
+  }
+  return 0;
+}
+function _M0FP28kkkkikun16moonbit_2drounds29scan__local__record__integers(text) {
+  const lines = _M0FP28kkkkikun16moonbit_2drounds13format__lines(text);
+  if (_M0MPC15array5Array6lengthGsE(lines) < 6 || _M0IP016_24default__implPB2Eq10not__equalGsE(_M0MPC15array5Array2atGsE(lines, 0), "moonbit-crdt-board-local")) {
+    return 2;
+  }
+  const version_fields = _M0FP28kkkkikun16moonbit_2drounds14format__fields(_M0MPC15array5Array2atGsE(lines, 1));
+  if (_M0MPC15array5Array6lengthGsE(version_fields) !== 2 || _M0IP016_24default__implPB2Eq10not__equalGsE(_M0MPC15array5Array2atGsE(version_fields, 0), "version")) {
+    return 2;
+  }
+  let v2;
+  if (_M0MPC15array5Array2atGsE(version_fields, 1) === "2") {
+    v2 = true;
+  } else {
+    if (_M0MPC15array5Array2atGsE(version_fields, 1) === "1") {
+      v2 = false;
+    } else {
+      return 2;
+    }
+  }
+  const writer_fields = _M0FP28kkkkikun16moonbit_2drounds14format__fields(_M0MPC15array5Array2atGsE(lines, 2));
+  if (_M0MPC15array5Array6lengthGsE(writer_fields) !== 2 || _M0IP016_24default__implPB2Eq10not__equalGsE(_M0MPC15array5Array2atGsE(writer_fields, 0), "writer")) {
+    return 2;
+  }
+  const clock_fields = _M0FP28kkkkikun16moonbit_2drounds14format__fields(_M0MPC15array5Array2atGsE(lines, 3));
+  if (_M0MPC15array5Array6lengthGsE(clock_fields) !== 2 || _M0IP016_24default__implPB2Eq10not__equalGsE(_M0MPC15array5Array2atGsE(clock_fields, 0), "clock")) {
+    return 2;
+  }
+  if (!_M0FP28kkkkikun16moonbit_2drounds17is__nonneg__int64(_M0MPC15array5Array2atGsE(clock_fields, 1))) {
+    return 1;
+  }
+  const snapshot_at = new _M0TPB8MutLocalGiE(4);
+  if (v2) {
+    while (true) {
+      if (snapshot_at.val < _M0MPC15array5Array6lengthGsE(lines)) {
+        const fields = _M0FP28kkkkikun16moonbit_2drounds14format__fields(_M0MPC15array5Array2atGsE(lines, snapshot_at.val));
+        if (_M0MPC15array5Array6lengthGsE(fields) === 3 && _M0MPC15array5Array2atGsE(fields, 0) === "compact") {
+          if (!_M0FP28kkkkikun16moonbit_2drounds17is__nonneg__int64(_M0MPC15array5Array2atGsE(fields, 2))) {
+            return 1;
+          }
+          snapshot_at.val = snapshot_at.val + 1 | 0;
+        } else {
+          break;
+        }
+        continue;
+      } else {
+        break;
+      }
+    }
+  }
+  if (snapshot_at.val >= _M0MPC15array5Array6lengthGsE(lines) || _M0IP016_24default__implPB2Eq10not__equalGsE(_M0MPC15array5Array2atGsE(lines, snapshot_at.val), "snapshot")) {
+    return 2;
+  }
+  const embedded = _M0FP28kkkkikun16moonbit_2drounds19join__format__lines(lines, snapshot_at.val + 1 | 0, "\n");
+  return _M0FP28kkkkikun16moonbit_2drounds24scan__snapshot__integers(embedded);
+}
+function _M0FP28kkkkikun16moonbit_2drounds23snapshot__number__check(snapshot) {
+  const _bind = _M0FP28kkkkikun16moonbit_2drounds24scan__snapshot__integers(snapshot);
+  if (_bind === 1) {
+    return _M0FP28kkkkikun16moonbit_2drounds3err("invalid_number", "file contains a negative or out-of-range number");
+  } else {
+    return undefined;
+  }
+}
+function _M0FP28kkkkikun16moonbit_2drounds23clock__exhausted__error() {
+  return _M0FP28kkkkikun16moonbit_2drounds3err("clock_exhausted", "logical clock is at the largest Int64; this device can read and export but cannot write again");
+}
+function _M0FP28kkkkikun16moonbit_2drounds25counter__exhausted__error() {
+  return _M0FP28kkkkikun16moonbit_2drounds3err("counter_exhausted", "tag counter is at the largest Int64; a tag cannot be added without wrapping");
+}
+function _M0FP28kkkkikun16moonbit_2drounds25session__clock__exhausted(session) {
+  return BigInt.asIntN(64, _M0MP28kkkkikun14moonbit_2dcrdt7Session5clock(session)) >= BigInt.asIntN(64, 9223372036854775807n);
+}
+function _M0FP28kkkkikun16moonbit_2drounds17tag__counter__for(record, card_id, writer) {
+  const lines = _M0FP28kkkkikun16moonbit_2drounds13format__lines(record);
+  const snapshot_at = new _M0TPB8MutLocalGiE(4);
+  while (true) {
+    if (snapshot_at.val < _M0MPC15array5Array6lengthGsE(lines) && _M0IP016_24default__implPB2Eq10not__equalGsE(_M0MPC15array5Array2atGsE(lines, snapshot_at.val), "snapshot")) {
+      snapshot_at.val = snapshot_at.val + 1 | 0;
+      continue;
+    } else {
+      break;
+    }
+  }
+  if (snapshot_at.val >= _M0MPC15array5Array6lengthGsE(lines)) {
+    return undefined;
+  }
+  const escaped_id = _M0FP28kkkkikun14moonbit_2dcrdt13escape__field(card_id);
+  const escaped_writer = _M0FP28kkkkikun14moonbit_2dcrdt13escape__field(writer);
+  const inside = new _M0TPB8MutLocalGbE(false);
+  const i = new _M0TPB8MutLocalGiE(snapshot_at.val + 1 | 0);
+  while (true) {
+    if (i.val < _M0MPC15array5Array6lengthGsE(lines)) {
+      const fields = _M0FP28kkkkikun16moonbit_2drounds14format__fields(_M0MPC15array5Array2atGsE(lines, i.val));
+      if (_M0MPC15array5Array6lengthGsE(fields) === 2 && _M0MPC15array5Array2atGsE(fields, 0) === "card") {
+        inside.val = _M0MPC15array5Array2atGsE(fields, 1) === escaped_id;
+      } else {
+        if (_M0MPC15array5Array6lengthGsE(fields) === 3 && (_M0MPC15array5Array2atGsE(fields, 0) === "tagcount" && (inside.val && _M0MPC15array5Array2atGsE(fields, 1) === escaped_writer))) {
+          return _M0FP28kkkkikun16moonbit_2drounds20parse__nonneg__int64(_M0MPC15array5Array2atGsE(fields, 2));
+        } else {
+          if (_M0MPC15array5Array6lengthGsE(fields) === 1 && _M0MPC15array5Array2atGsE(fields, 0) === "end") {
+            inside.val = false;
+          }
+        }
+      }
+      i.val = i.val + 1 | 0;
+      continue;
+    } else {
+      break;
+    }
+  }
+  return undefined;
+}
+function _M0FP28kkkkikun16moonbit_2drounds13load__session(record) {
+  const _bind = _M0FP28kkkkikun16moonbit_2drounds29scan__local__record__integers(record);
+  if (_bind === 0) {
+    let saved;
+    _L: {
+      const _bind$2 = _M0FP28kkkkikun14moonbit_2dcrdt13decode__local(record);
+      if (_bind$2.$tag === 0) {
+        const _Restored = _bind$2;
+        const _saved = _Restored._0;
+        saved = _saved;
+        break _L;
+      } else {
+        return undefined;
+      }
+    }
+    return _M0MP28kkkkikun14moonbit_2dcrdt7Session7restore(saved);
+  } else {
+    return undefined;
+  }
 }
 function _M0FP28kkkkikun16moonbit_2drounds21snapshot__error__code(error) {
   if (error.$tag === 3) {
@@ -5872,6 +6239,9 @@ function _M0FP28kkkkikun16moonbit_2drounds11set__status(record, card_id, status)
   if (_M0MP28kkkkikun14moonbit_2dcrdt8CardView6column(card) === status) {
     return record;
   }
+  if (_M0FP28kkkkikun16moonbit_2drounds25session__clock__exhausted(session)) {
+    return _M0FP28kkkkikun16moonbit_2drounds23clock__exhausted__error();
+  }
   return _M0MP28kkkkikun14moonbit_2dcrdt7Session10move__card(session, card_id, status) ? _M0MP28kkkkikun14moonbit_2dcrdt7Session11save__local(session) : _M0FP28kkkkikun16moonbit_2drounds3err("not_found", "item not found");
 }
 function _M0FP28kkkkikun16moonbit_2drounds12rename__item(record, card_id, title) {
@@ -5907,6 +6277,9 @@ function _M0FP28kkkkikun16moonbit_2drounds12rename__item(record, card_id, title)
   }
   if (_M0MP28kkkkikun14moonbit_2dcrdt8CardView5title(card) === cleaned) {
     return record;
+  }
+  if (_M0FP28kkkkikun16moonbit_2drounds25session__clock__exhausted(session)) {
+    return _M0FP28kkkkikun16moonbit_2drounds23clock__exhausted__error();
   }
   return _M0MP28kkkkikun14moonbit_2dcrdt7Session12rename__card(session, card_id, cleaned) ? _M0MP28kkkkikun14moonbit_2dcrdt7Session11save__local(session) : _M0FP28kkkkikun16moonbit_2drounds3err("not_found", "item not found");
 }
@@ -5944,6 +6317,26 @@ function _M0FP28kkkkikun16moonbit_2drounds8add__tag(record, card_id, tag) {
   if (_M0MP28kkkkikun14moonbit_2dcrdt8CardView8has__tag(card, cleaned)) {
     return record;
   }
+  let counter;
+  _L$2: {
+    _L$3: {
+      const _bind$3 = _M0FP28kkkkikun16moonbit_2drounds17tag__counter__for(record, card_id, _M0MP28kkkkikun14moonbit_2dcrdt7Session6writer(session));
+      if (_bind$3 === undefined) {
+      } else {
+        const _Some = _bind$3;
+        const _counter = _Some;
+        counter = _counter;
+        break _L$3;
+      }
+      break _L$2;
+    }
+    if (BigInt.asIntN(64, counter) >= BigInt.asIntN(64, 9223372036854775807n)) {
+      return _M0FP28kkkkikun16moonbit_2drounds25counter__exhausted__error();
+    }
+  }
+  if (_M0FP28kkkkikun16moonbit_2drounds25session__clock__exhausted(session)) {
+    return _M0FP28kkkkikun16moonbit_2drounds23clock__exhausted__error();
+  }
   return _M0MP28kkkkikun14moonbit_2dcrdt7Session8add__tag(session, card_id, cleaned) ? _M0MP28kkkkikun14moonbit_2dcrdt7Session11save__local(session) : _M0FP28kkkkikun16moonbit_2drounds3err("not_found", "item not found");
 }
 function _M0FP28kkkkikun16moonbit_2drounds11remove__tag(record, card_id, tag) {
@@ -5979,6 +6372,9 @@ function _M0FP28kkkkikun16moonbit_2drounds11remove__tag(record, card_id, tag) {
   }
   if (!_M0MP28kkkkikun14moonbit_2dcrdt8CardView8has__tag(card, cleaned)) {
     return record;
+  }
+  if (_M0FP28kkkkikun16moonbit_2drounds25session__clock__exhausted(session)) {
+    return _M0FP28kkkkikun16moonbit_2drounds23clock__exhausted__error();
   }
   return _M0MP28kkkkikun14moonbit_2dcrdt7Session11remove__tag(session, card_id, cleaned) ? _M0MP28kkkkikun14moonbit_2dcrdt7Session11save__local(session) : _M0FP28kkkkikun16moonbit_2drounds3err("not_found", "item not found");
 }
@@ -6167,34 +6563,49 @@ function _M0FP28kkkkikun16moonbit_2drounds15preview__import(record, incoming) {
     const _s = _Some;
     temp = _s;
   }
-  let e;
+  let message;
   _L: {
     _L$2: {
-      const _bind$3 = _M0MP28kkkkikun14moonbit_2dcrdt7Session17receive__snapshot(temp, incoming);
-      if (_bind$3.$tag === 1) {
-        const _Rejected = _bind$3;
-        const _e = _Rejected._0;
-        e = _e;
-        break _L$2;
-      }
-      break _L;
-    }
-    return _M0FP28kkkkikun16moonbit_2drounds3err(_M0FP28kkkkikun16moonbit_2drounds21snapshot__error__code(e), `file cannot be merged: ${_M0MP28kkkkikun14moonbit_2dcrdt13SnapshotError7message(e)}`);
-  }
-  let message;
-  _L$2: {
-    _L$3: {
-      const _bind$3 = _M0FP28kkkkikun16moonbit_2drounds17validate__visible(temp);
+      const _bind$3 = _M0FP28kkkkikun16moonbit_2drounds23snapshot__number__check(incoming);
       if (_bind$3 === undefined) {
       } else {
         const _Some = _bind$3;
         const _message = _Some;
         message = _message;
+        break _L$2;
+      }
+      break _L;
+    }
+    return message;
+  }
+  let e;
+  _L$2: {
+    _L$3: {
+      const _bind$3 = _M0MP28kkkkikun14moonbit_2dcrdt7Session17receive__snapshot(temp, incoming);
+      if (_bind$3.$tag === 1) {
+        const _Rejected = _bind$3;
+        const _e = _Rejected._0;
+        e = _e;
         break _L$3;
       }
       break _L$2;
     }
-    return message;
+    return _M0FP28kkkkikun16moonbit_2drounds3err(_M0FP28kkkkikun16moonbit_2drounds21snapshot__error__code(e), `file cannot be merged: ${_M0MP28kkkkikun14moonbit_2dcrdt13SnapshotError7message(e)}`);
+  }
+  let message$2;
+  _L$3: {
+    _L$4: {
+      const _bind$3 = _M0FP28kkkkikun16moonbit_2drounds17validate__visible(temp);
+      if (_bind$3 === undefined) {
+      } else {
+        const _Some = _bind$3;
+        const _message = _Some;
+        message$2 = _message;
+        break _L$4;
+      }
+      break _L$3;
+    }
+    return message$2;
   }
   const local_cards = _M0MP28kkkkikun14moonbit_2dcrdt9BoardView5cards(_M0MP28kkkkikun14moonbit_2dcrdt7Session4view(local_session));
   const merged_cards = _M0FP28kkkkikun16moonbit_2drounds11sort__cards(_M0MP28kkkkikun14moonbit_2dcrdt9BoardView5cards(_M0MP28kkkkikun14moonbit_2dcrdt7Session4view(temp)));
@@ -6202,7 +6613,7 @@ function _M0FP28kkkkikun16moonbit_2drounds15preview__import(record, incoming) {
   let total;
   let checked;
   let pending;
-  _L$3: {
+  _L$4: {
     const _bind$3 = _M0FP28kkkkikun16moonbit_2drounds12view__counts(merged_cards);
     const _total = _bind$3._0;
     const _checked = _bind$3._1;
@@ -6212,7 +6623,7 @@ function _M0FP28kkkkikun16moonbit_2drounds15preview__import(record, incoming) {
     total = _total;
     checked = _checked;
     pending = _pending;
-    break _L$3;
+    break _L$4;
   }
   const new_count = new _M0TPB8MutLocalGiE(0);
   const changed_count = new _M0TPB8MutLocalGiE(0);
@@ -6220,7 +6631,7 @@ function _M0FP28kkkkikun16moonbit_2drounds15preview__import(record, incoming) {
   const _it = _M0MPC15array5Array4iterGUssEE(merged_cards);
   while (true) {
     let card;
-    _L$4: {
+    _L$5: {
       const _bind$3 = _M0MPB4Iter4nextGUsRPB5ArrayGsEEE(_it);
       if (_bind$3 === undefined) {
         break;
@@ -6228,14 +6639,14 @@ function _M0FP28kkkkikun16moonbit_2drounds15preview__import(record, incoming) {
         const _Some = _bind$3;
         const _card = _Some;
         card = _card;
-        break _L$4;
+        break _L$5;
       }
     }
     const found = new _M0TPB8MutLocalGORP28kkkkikun14moonbit_2dcrdt8CardViewE(undefined);
     const _it$2 = _M0MPC15array5Array4iterGUssEE(local_cards);
     while (true) {
       let existing;
-      _L$5: {
+      _L$6: {
         const _bind$3 = _M0MPB4Iter4nextGUsRPB5ArrayGsEEE(_it$2);
         if (_bind$3 === undefined) {
           break;
@@ -6243,7 +6654,7 @@ function _M0FP28kkkkikun16moonbit_2drounds15preview__import(record, incoming) {
           const _Some = _bind$3;
           const _existing = _Some;
           existing = _existing;
-          break _L$5;
+          break _L$6;
         }
       }
       if (_M0MP28kkkkikun14moonbit_2dcrdt8CardView2id(existing) === _M0MP28kkkkikun14moonbit_2dcrdt8CardView2id(card)) {
@@ -6253,8 +6664,8 @@ function _M0FP28kkkkikun16moonbit_2drounds15preview__import(record, incoming) {
       continue;
     }
     let previous;
-    _L$5: {
-      _L$6: {
+    _L$6: {
+      _L$7: {
         const _bind$3 = found.val;
         if (_bind$3 === undefined) {
           new_count.val = new_count.val + 1 | 0;
@@ -6263,9 +6674,9 @@ function _M0FP28kkkkikun16moonbit_2drounds15preview__import(record, incoming) {
           const _Some = _bind$3;
           const _previous = _Some;
           previous = _previous;
-          break _L$6;
+          break _L$7;
         }
-        break _L$5;
+        break _L$6;
       }
       if (!_M0FP28kkkkikun16moonbit_2drounds12cards__equal(previous, card)) {
         changed_count.val = changed_count.val + 1 | 0;
@@ -6302,7 +6713,7 @@ function _M0FP28kkkkikun16moonbit_2drounds15preview__import(record, incoming) {
   const _it$2 = _M0MPC15array5Array4iterGUssEE(details);
   while (true) {
     let line;
-    _L$4: {
+    _L$5: {
       const _bind$3 = _M0MPB4Iter4nextGUsRPB5ArrayGsEEE(_it$2);
       if (_bind$3 === undefined) {
         break;
@@ -6310,7 +6721,7 @@ function _M0FP28kkkkikun16moonbit_2drounds15preview__import(record, incoming) {
         const _Some = _bind$3;
         const _line = _Some;
         line = _line;
-        break _L$4;
+        break _L$5;
       }
     }
     _M0IPB13StringBuilderPB6Logger11write__char(buf, 10);
@@ -6329,34 +6740,49 @@ function _M0FP28kkkkikun16moonbit_2drounds13apply__import(record, incoming) {
     const _s = _Some;
     session = _s;
   }
-  let e;
+  let message;
   _L: {
     _L$2: {
-      const _bind$2 = _M0MP28kkkkikun14moonbit_2dcrdt7Session17receive__snapshot(session, incoming);
-      if (_bind$2.$tag === 1) {
-        const _Rejected = _bind$2;
-        const _e = _Rejected._0;
-        e = _e;
-        break _L$2;
-      }
-      break _L;
-    }
-    return _M0FP28kkkkikun16moonbit_2drounds3err(_M0FP28kkkkikun16moonbit_2drounds21snapshot__error__code(e), `file cannot be merged: ${_M0MP28kkkkikun14moonbit_2dcrdt13SnapshotError7message(e)}`);
-  }
-  let message;
-  _L$2: {
-    _L$3: {
-      const _bind$2 = _M0FP28kkkkikun16moonbit_2drounds17validate__visible(session);
+      const _bind$2 = _M0FP28kkkkikun16moonbit_2drounds23snapshot__number__check(incoming);
       if (_bind$2 === undefined) {
       } else {
         const _Some = _bind$2;
         const _message = _Some;
         message = _message;
+        break _L$2;
+      }
+      break _L;
+    }
+    return message;
+  }
+  let e;
+  _L$2: {
+    _L$3: {
+      const _bind$2 = _M0MP28kkkkikun14moonbit_2dcrdt7Session17receive__snapshot(session, incoming);
+      if (_bind$2.$tag === 1) {
+        const _Rejected = _bind$2;
+        const _e = _Rejected._0;
+        e = _e;
         break _L$3;
       }
       break _L$2;
     }
-    return message;
+    return _M0FP28kkkkikun16moonbit_2drounds3err(_M0FP28kkkkikun16moonbit_2drounds21snapshot__error__code(e), `file cannot be merged: ${_M0MP28kkkkikun14moonbit_2dcrdt13SnapshotError7message(e)}`);
+  }
+  let message$2;
+  _L$3: {
+    _L$4: {
+      const _bind$2 = _M0FP28kkkkikun16moonbit_2drounds17validate__visible(session);
+      if (_bind$2 === undefined) {
+      } else {
+        const _Some = _bind$2;
+        const _message = _Some;
+        message$2 = _message;
+        break _L$4;
+      }
+      break _L$3;
+    }
+    return message$2;
   }
   return _M0MP28kkkkikun14moonbit_2dcrdt7Session11save__local(session);
 }
@@ -6364,10 +6790,25 @@ function _M0FP28kkkkikun16moonbit_2drounds12preview__new(snapshot, writer) {
   if (!_M0FP28kkkkikun16moonbit_2drounds12valid__label(writer)) {
     return _M0FP28kkkkikun16moonbit_2drounds3err("invalid_writer", "writer identity is empty or contains control characters");
   }
-  let board;
-  let e;
+  let message;
   _L: {
     _L$2: {
+      const _bind = _M0FP28kkkkikun16moonbit_2drounds23snapshot__number__check(snapshot);
+      if (_bind === undefined) {
+      } else {
+        const _Some = _bind;
+        const _message = _Some;
+        message = _message;
+        break _L$2;
+      }
+      break _L;
+    }
+    return message;
+  }
+  let board;
+  let e;
+  _L$2: {
+    _L$3: {
       const _bind = _M0FP28kkkkikun14moonbit_2dcrdt16decode__snapshot(snapshot);
       if (_bind.$tag === 0) {
         const _Decoded = _bind;
@@ -6377,9 +6818,9 @@ function _M0FP28kkkkikun16moonbit_2drounds12preview__new(snapshot, writer) {
         const _Failed = _bind;
         const _e = _Failed._0;
         e = _e;
-        break _L$2;
+        break _L$3;
       }
-      break _L;
+      break _L$2;
     }
     return _M0FP28kkkkikun16moonbit_2drounds3err(_M0FP28kkkkikun16moonbit_2drounds21snapshot__error__code(e), `file cannot be opened: ${_M0MP28kkkkikun14moonbit_2dcrdt13SnapshotError7message(e)}`);
   }
@@ -6387,27 +6828,27 @@ function _M0FP28kkkkikun16moonbit_2drounds12preview__new(snapshot, writer) {
     return _M0FP28kkkkikun16moonbit_2drounds3err("invalid_doc", "inspection id is empty or contains control characters");
   }
   const session = _M0MP28kkkkikun14moonbit_2dcrdt7Session5start(board, _M0MP28kkkkikun14moonbit_2dcrdt15ReplicaIdentity3new(_M0MPC16string10StringView9to__owned(_M0MPC16string6String4trim(writer, undefined)), 0n));
-  let message;
-  _L$2: {
-    _L$3: {
+  let message$2;
+  _L$3: {
+    _L$4: {
       const _bind = _M0FP28kkkkikun16moonbit_2drounds17validate__visible(session);
       if (_bind === undefined) {
       } else {
         const _Some = _bind;
         const _message = _Some;
-        message = _message;
-        break _L$3;
+        message$2 = _message;
+        break _L$4;
       }
-      break _L$2;
+      break _L$3;
     }
-    return message;
+    return message$2;
   }
   const cards = _M0FP28kkkkikun16moonbit_2drounds11sort__cards(_M0MP28kkkkikun14moonbit_2dcrdt9BoardView5cards(_M0MP28kkkkikun14moonbit_2dcrdt7Session4view(session)));
   let issues;
   let total;
   let checked;
   let pending;
-  _L$3: {
+  _L$4: {
     const _bind = _M0FP28kkkkikun16moonbit_2drounds12view__counts(cards);
     const _total = _bind._0;
     const _checked = _bind._1;
@@ -6417,7 +6858,7 @@ function _M0FP28kkkkikun16moonbit_2drounds12preview__new(snapshot, writer) {
     total = _total;
     checked = _checked;
     pending = _pending;
-    break _L$3;
+    break _L$4;
   }
   const buf = _M0MPB13StringBuilder21StringBuilder_2einner(8);
   _M0IPB13StringBuilderPB6Logger13write__string(buf, "PREVIEW\t");
@@ -6445,7 +6886,7 @@ function _M0FP28kkkkikun16moonbit_2drounds12preview__new(snapshot, writer) {
   const _it = _M0MPC15array5Array4iterGUssEE(cards);
   while (true) {
     let card;
-    _L$4: {
+    _L$5: {
       const _bind = _M0MPB4Iter4nextGUsRPB5ArrayGsEEE(_it);
       if (_bind === undefined) {
         break;
@@ -6453,7 +6894,7 @@ function _M0FP28kkkkikun16moonbit_2drounds12preview__new(snapshot, writer) {
         const _Some = _bind;
         const _card = _Some;
         card = _card;
-        break _L$4;
+        break _L$5;
       }
     }
     _M0IPB13StringBuilderPB6Logger11write__char(buf, 10);
@@ -6466,10 +6907,25 @@ function _M0FP28kkkkikun16moonbit_2drounds11import__new(snapshot, writer) {
   if (!_M0FP28kkkkikun16moonbit_2drounds12valid__label(writer)) {
     return _M0FP28kkkkikun16moonbit_2drounds3err("invalid_writer", "writer identity is empty or contains control characters");
   }
-  let board;
-  let e;
+  let message;
   _L: {
     _L$2: {
+      const _bind = _M0FP28kkkkikun16moonbit_2drounds23snapshot__number__check(snapshot);
+      if (_bind === undefined) {
+      } else {
+        const _Some = _bind;
+        const _message = _Some;
+        message = _message;
+        break _L$2;
+      }
+      break _L;
+    }
+    return message;
+  }
+  let board;
+  let e;
+  _L$2: {
+    _L$3: {
       const _bind = _M0FP28kkkkikun14moonbit_2dcrdt16decode__snapshot(snapshot);
       if (_bind.$tag === 0) {
         const _Decoded = _bind;
@@ -6479,9 +6935,9 @@ function _M0FP28kkkkikun16moonbit_2drounds11import__new(snapshot, writer) {
         const _Failed = _bind;
         const _e = _Failed._0;
         e = _e;
-        break _L$2;
+        break _L$3;
       }
-      break _L;
+      break _L$2;
     }
     return _M0FP28kkkkikun16moonbit_2drounds3err(_M0FP28kkkkikun16moonbit_2drounds21snapshot__error__code(e), `file cannot be opened: ${_M0MP28kkkkikun14moonbit_2dcrdt13SnapshotError7message(e)}`);
   }
@@ -6489,20 +6945,20 @@ function _M0FP28kkkkikun16moonbit_2drounds11import__new(snapshot, writer) {
     return _M0FP28kkkkikun16moonbit_2drounds3err("invalid_doc", "inspection id is empty or contains control characters");
   }
   const session = _M0MP28kkkkikun14moonbit_2dcrdt7Session5start(board, _M0MP28kkkkikun14moonbit_2dcrdt15ReplicaIdentity3new(_M0MPC16string10StringView9to__owned(_M0MPC16string6String4trim(writer, undefined)), 0n));
-  let message;
-  _L$2: {
-    _L$3: {
+  let message$2;
+  _L$3: {
+    _L$4: {
       const _bind = _M0FP28kkkkikun16moonbit_2drounds17validate__visible(session);
       if (_bind === undefined) {
       } else {
         const _Some = _bind;
         const _message = _Some;
-        message = _message;
-        break _L$3;
+        message$2 = _message;
+        break _L$4;
       }
-      break _L$2;
+      break _L$3;
     }
-    return message;
+    return message$2;
   }
   return _M0MP28kkkkikun14moonbit_2dcrdt7Session11save__local(session);
 }

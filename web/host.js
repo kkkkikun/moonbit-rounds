@@ -38,6 +38,9 @@
     invalid_writer: "本机身份无效",
     invalid_doc: "巡检单号无效",
     invalid_file_or_title: "文件中的检查项字段无效",
+    invalid_number: "交班文件里的数字无效或超出范围，不能导入",
+    clock_exhausted: "本机记录的逻辑时钟已达最大值，无法继续写入。仍可查看和导出本单；如需继续巡检，请更换数据文件（新建巡检单，或导入另一张巡检单的交班文件）。",
+    counter_exhausted: "本机记录的异常描述计数已达最大值，无法继续添加标签。仍可查看和导出本单；如需继续巡检，请更换数据文件（新建巡检单，或导入另一张巡检单的交班文件）。",
   };
 
   const params = new URLSearchParams(location.search);
@@ -70,6 +73,11 @@
   // new worker waits and the two differ; once the last page on the old
   // version is closed the new one takes over and they agree again.
   let installedVersion = null;
+  // R06-C: the stored record was kept as it was but cannot be read (a
+  // malformed number, an unknown status or another form of damage).  Nothing
+  // is overwritten or reset automatically; the home page explains how to take
+  // a raw backup and how to start over.
+  let recordDamaged = false;
 
   function $(id) {
     return document.getElementById(id);
@@ -692,23 +700,27 @@
   }
 
   function renderStatuses() {
-    const savedText = saveState.status === "saved"
-      ? "已保存到本机 " + formatTime(saveState.at)
-      : saveState.status === "saving"
-        ? "正在保存到本机…"
-        : saveState.status === "failed"
-          ? "未保存到本机：" + saveState.message
-          : "尚未保存到本机";
-    const saveStateAttr = saveState.status === "failed" ? "failed"
-      : saveState.status === "saved" && savedRecord === currentRecord ? "saved"
-        : saveState.status === "saving" ? "saving" : "pending";
+    const savedText = recordDamaged
+      ? "本机记录无法读取；原始记录已原样保留"
+      : saveState.status === "saved"
+        ? "已保存到本机 " + formatTime(saveState.at)
+        : saveState.status === "saving"
+          ? "正在保存到本机…"
+          : saveState.status === "failed"
+            ? "未保存到本机：" + saveState.message
+            : "尚未保存到本机";
+    const saveStateAttr = recordDamaged ? "failed"
+      : saveState.status === "failed" ? "failed"
+        : saveState.status === "saved" && savedRecord === currentRecord ? "saved"
+          : saveState.status === "saving" ? "saving" : "pending";
     for (const id of ["save-status", "handover-save-status", "home-save-status"]) {
       const node = $(id);
       if (!node) continue;
       node.textContent = savedText;
       node.dataset.state = saveStateAttr;
     }
-    const showRetry = saveState.status === "failed" && currentRecord !== "" && !readonly && !conflict;
+    const showRetry = saveState.status === "failed" && currentRecord !== "" && !readonly &&
+      !conflict && !recordDamaged;
     for (const id of ["retry-save", "handover-retry-save"]) {
       const node = $(id);
       if (!node) continue;
@@ -730,13 +742,13 @@
     const homeExport = $("home-export-status");
     if (homeExport) {
       homeExport.textContent = "交班文件：" + exportText;
-      homeExport.dataset.state = lastExport.at &&
+      homeExport.dataset.state = !recordDamaged && lastExport.at &&
         lastExport.record === savedRecord && savedRecord === currentRecord &&
         saveState.status === "saved" ? "saved" : "pending";
     }
     const exportBtn = $("export-btn");
     if (exportBtn) {
-      exportBtn.disabled = !currentRecord || saveState.status !== "saved" ||
+      exportBtn.disabled = recordDamaged || !currentRecord || saveState.status !== "saved" ||
         savedRecord !== currentRecord;
     }
   }
@@ -747,13 +759,13 @@
     banner.textContent = conflict
       ? "本机记录已在其他标签页更新，本页只读。请刷新后继续。"
       : "本机记录已在另一个标签页打开，本页只读。请关闭其他标签页后刷新。";
-    const noDoc = currentRecord === "";
+    const usableDoc = currentRecord !== "" && !recordDamaged;
     $("new-round-btn").disabled = inputDisabled();
-    $("continue-btn").disabled = noDoc || lockPending;
-    $("home-import-btn").disabled = inputDisabled();
-    $("handover-import-btn").disabled = inputDisabled();
+    $("continue-btn").disabled = !usableDoc || lockPending;
+    $("home-import-btn").disabled = inputDisabled() || recordDamaged;
+    $("handover-import-btn").disabled = inputDisabled() || recordDamaged;
     for (const btn of document.querySelectorAll(".nav-btn")) {
-      if (btn.dataset.route !== "home") btn.disabled = noDoc;
+      if (btn.dataset.route !== "home") btn.disabled = !usableDoc;
     }
   }
 
@@ -761,8 +773,19 @@
     if (!core) return;
     const hasDoc = currentRecord !== "";
     renderGuide(hasDoc);
+    const damagedPanel = $("damaged-record");
+    if (damagedPanel) damagedPanel.hidden = !recordDamaged;
     $("home-empty").hidden = hasDoc;
-    $("home-current").hidden = !hasDoc;
+    $("home-current").hidden = !hasDoc || recordDamaged;
+    if (recordDamaged) {
+      docInfo = null;
+      $("item-list").textContent = "";
+      $("handover-issues").textContent = "";
+      $("handover-pending").textContent = "";
+      updateControls();
+      renderStatuses();
+      return;
+    }
     if (!hasDoc) {
       docInfo = null;
       $("item-list").textContent = "";
@@ -845,7 +868,7 @@
   }
 
   function setRoute(next) {
-    if (next !== "home" && currentRecord === "") next = "home";
+    if (next !== "home" && (currentRecord === "" || recordDamaged)) next = "home";
     route = next;
     $("home-view").hidden = route !== "home";
     $("list-view").hidden = route !== "list";
@@ -957,10 +980,21 @@
     }
     const proceed = async () => {
       closeModal();
+      recordDamaged = false;
       await commitRecord(record);
       setRoute("list");
     };
-    if (currentRecord !== "") {
+    if (recordDamaged) {
+      const body = document.createElement("div");
+      const p = document.createElement("p");
+      p.textContent = "本机记录已损坏，无法读取。新建将替换本机记录，原始损坏记录不再保留在本机。";
+      const p2 = document.createElement("p");
+      p2.className = "muted";
+      p2.textContent = "如需留存原始记录，请先取消并点「下载原始记录备份」。";
+      body.appendChild(p);
+      body.appendChild(p2);
+      openModal("替换损坏的本机记录？", body, "新建并替换", proceed);
+    } else if (currentRecord !== "") {
       const body = document.createElement("div");
       const p = document.createElement("p");
       p.textContent = "本机已有巡检单（" + (docInfo ? docInfo.doc : "当前单据") +
@@ -979,6 +1013,13 @@
   async function handleImportFile(file) {
     clearMessage();
     if (!file) return;
+    if (recordDamaged) {
+      showMessage(
+        "本机记录已损坏，无法合并导入。请先下载原始记录备份并新建巡检，或换用另一台设备导入交班文件。",
+        "error",
+      );
+      return;
+    }
     let snapshot = "";
     try {
       snapshot = await file.text();
@@ -1088,12 +1129,36 @@
     showMessage("已导出交班文件：" + filename, "ok");
   }
 
+  // R06-C: the damaged stored record is kept exactly as it is; this only lets
+  // the user download those original bytes for inspection before deciding to
+  // start over.  It is not a handover file (it carries the local identity).
+  function exportDamagedRecord() {
+    clearMessage();
+    if (!recordDamaged || !currentRecord) {
+      showMessage("没有可导出的原始本机记录", "error");
+      return;
+    }
+    const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+    const filename = "rounds-damaged-record-" + stamp + ".txt";
+    const blob = new Blob([currentRecord], { type: "text/plain;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1500);
+    showMessage("已导出原始记录备份：" + filename, "ok");
+  }
+
   function bindEvents() {
     $("new-round-btn").addEventListener("click", confirmNewRound);
     $("continue-btn").addEventListener("click", () => setRoute("list"));
     $("home-import-btn").addEventListener("click", () => $("import-file").click());
     $("handover-import-btn").addEventListener("click", () => $("import-file").click());
     $("export-btn").addEventListener("click", exportHandover);
+    $("export-raw-btn").addEventListener("click", exportDamagedRecord);
     $("retry-save").addEventListener("click", retrySave);
     $("handover-retry-save").addEventListener("click", retrySave);
     $("import-file").addEventListener("change", async (event) => {
@@ -1165,8 +1230,10 @@
         currentRecord = stored.record;
         savedRecord = stored.record;
         savedAt = stored.savedAt || null;
+        recordDamaged = !!parseErr(core.view(stored.record, "all"));
         saveState = { status: "saved", at: savedAt, message: "" };
       } else {
+        recordDamaged = false;
         saveState = { status: "idle", at: null, message: "" };
       }
       renderAll();

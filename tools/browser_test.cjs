@@ -1,6 +1,6 @@
-// End-to-end browser checks for 巡记 (R02/R03/R04/H01/H02/H06/R06/R06-A).
+// End-to-end browser checks for 巡记 (R02/R03/R04/H01/H02/H06/R06/R06-A/R06-C).
 // Runs Windows Node + installed Chrome via playwright-core; static server serves ./web.
-// Usage: node tools/browser_test.cjs [--screenshots <dir>] [--only r02|r03|h01|h02|h06|r06|r06a]
+// Usage: node tools/browser_test.cjs [--screenshots <dir>] [--only r02|r03|h01|h02|h06|r06|r06a|r06c]
 
 "use strict";
 
@@ -1901,6 +1901,486 @@ async function testR06Update(base, tmpDir) {
   console.log("[r06a] ok");
 }
 
+// --- R06-C: integer boundary, damaged local record, delete-wins --------------
+async function storedRaw(page) {
+  return await page.evaluate(() => new Promise((resolve, reject) => {
+    const request = indexedDB.open("moonbit-rounds", 1);
+    request.onerror = () => reject(request.error || new Error("open failed"));
+    request.onsuccess = () => {
+      const db = request.result;
+      let tx;
+      try {
+        tx = db.transaction("state", "readonly");
+      } catch (error) {
+        reject(error);
+        return;
+      }
+      const get = tx.objectStore("state").get("current");
+      get.onerror = () => reject(get.error);
+      get.onsuccess = () => {
+        const stored = get.result;
+        if (!stored) {
+          resolve(null);
+          return;
+        }
+        resolve({ record: stored.record, savedAt: stored.savedAt, revision: stored.revision });
+      };
+    };
+  }));
+}
+
+async function waitStoredAfter(page, oldRevision) {
+  const deadline = Date.now() + 8000;
+  let last = null;
+  while (Date.now() < deadline) {
+    last = await storedRaw(page);
+    if (last && typeof last.revision === "number" && last.revision > oldRevision) return last;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  throw new Error("stored record did not advance past revision " + oldRevision + ": " + JSON.stringify(last));
+}
+
+async function goList(page) {
+  await page.click('.nav-btn[data-route="list"]');
+  await waitList(page);
+}
+
+async function waitErrorWith(page, needles) {
+  await page.waitForFunction((list) => {
+    const node = document.querySelector("#message");
+    return node && !node.hidden && node.dataset.kind === "error" &&
+      list.every((needle) => node.textContent.includes(needle));
+  }, needles, { timeout: 8000 });
+  return (await page.locator("#message").textContent()) || "";
+}
+
+async function putStored(page, record, revision) {
+  await page.evaluate(({ text, rev }) => new Promise((resolve, reject) => {
+    const request = indexedDB.open("moonbit-rounds", 1);
+    request.onerror = () => reject(request.error || new Error("open failed"));
+    request.onsuccess = () => {
+      const db = request.result;
+      const tx = db.transaction("state", "readwrite");
+      tx.objectStore("state").put({ record: text, savedAt: 1700000000000, revision: rev }, "current");
+      tx.oncomplete = () => resolve(true);
+      tx.onerror = () => reject(tx.error || new Error("put failed"));
+    };
+  }), { text: record, rev: revision });
+}
+
+// R06-C: the integer boundary on the real deployment artifact, in real Chrome.
+// Bad numbers are refused before the published 0.2.0 library can wrap them;
+// refusals are visible, do not claim success and leave the stored record and
+// the UI untouched.  A legal record at the maximum clock stays readable and
+// exportable while every write is refused.  A damaged stored record is kept
+// byte for byte with instructions and a raw backup download.  Valid handover
+// files still merge and delete-wins still holds.
+async function testR06C(base, tmpDir) {
+  console.log("[r06c] integer boundary, damaged local record, delete-wins");
+  const initialText = fs.readFileSync(path.join(SAMPLES_DIR, "round-initial.rounds"), "utf8");
+  const fixture = (name, text) => {
+    const file = path.join(tmpDir, name);
+    fs.writeFileSync(file, text, "utf8");
+    return file;
+  };
+  const clock = (value) => initialText.replace(/^clock 3$/m, "clock " + value);
+  const firstColumn = "column 1 0 alpha pending";
+  const countAs = initialText.replace(firstColumn, firstColumn + "\ntagcount alpha 9223372036854775808");
+  const badFiles = [
+    ["clock-max-plus-one.rounds", clock("9223372036854775808")],
+    ["clock-2p64-plus-one.rounds", clock("18446744073709551617")],
+    ["clock-negative.rounds", clock("-1")],
+    ["clock-overlong.rounds", clock("999999999999999999999999999999999999999999")],
+    ["field-stamp.rounds", initialText.replace("title 1 0 alpha 东门", "title 9223372036854775808 0 alpha 东门")],
+    ["tag-count.rounds", countAs],
+  ].map(([name, text]) => [name, fixture(name, text), text]);
+  const maxMinusOneFile = fixture("clock-max-minus-one.rounds", clock("9223372036854775806"));
+  const maxClockFile = fixture("clock-max.rounds", clock("9223372036854775807"));
+  const normalFile = path.join(SAMPLES_DIR, "round-initial.rounds");
+  const errorNeedles = ["数字", "超出范围", "不能导入"];
+
+  // 1. First import on a blank device: bad files are refused visibly, nothing
+  //    is stored and no success is claimed.
+  console.log("[r06c] case 1: first import of malformed integer files on a blank device");
+  const { context: ctxA, page: pageA } = await launchProfile(path.join(tmpDir, "r06c-a"), base);
+  try {
+    await waitReady(pageA);
+    assertEqual(await storedRaw(pageA), null, "nothing stored on a blank device");
+    for (const [label, file] of badFiles) {
+      await upload(pageA, file);
+      const message = await waitErrorWith(pageA, errorNeedles);
+      assert(message.includes("数字") && message.includes("超出范围") && message.includes("不能导入"),
+        label + " error is understandable: " + message);
+      assert(await pageA.locator("#modal").isHidden(), label + " rejected without a preview modal");
+      assertEqual(await storedRaw(pageA), null, label + " stored nothing");
+      assert(await pageA.locator("#home-empty").isVisible(), label + " still shows the empty home");
+      assert(await pageA.locator("#home-current").isHidden(), label + " does not show a current round");
+      assert((await pageA.locator("#message").getAttribute("data-kind")) === "error", label + " message is an error");
+    }
+    await shot(pageA, "23-integer-import-rejected.png");
+
+    // A normal sample still imports, and writes advance the clock from 3 to 4.
+    await upload(pageA, normalFile);
+    await waitModal(pageA);
+    assert((await modalText(pageA)).includes("新增 3 项"), "normal sample preview");
+    await confirmModal(pageA);
+    await waitList(pageA);
+    await pageA.waitForFunction(() => document.querySelectorAll("#item-list .item").length === 3, null, { timeout: 8000 });
+    await waitSaved(pageA);
+    const storedA = await waitStoredAfter(pageA, 0);
+    assert(storedA.record.includes("\nclock 3\n"), "normal sample record keeps clock 3");
+    await setStatus(pageA, "alpha@1", "issue");
+    const storedA2 = await waitStoredAfter(pageA, storedA.revision);
+    assert(storedA2.record.startsWith("moonbit-crdt-board-local\nversion 1\nwriter "), "normal write record header");
+    assert(storedA2.record.includes("\nclock 4\n"), "normal write advances clock to 4: " + storedA2.record);
+    assertEqual(await docOf(pageA), "round-demo", "normal sample doc id");
+  } finally {
+    await closeContext(ctxA);
+  }
+
+  // 2. A device that already has a valid record: bad files are refused, the
+  //    stored record is untouched, refresh/restart restore it, and export of
+  //    the original data keeps working.
+  console.log("[r06c] case 2: malformed integer files with an existing local record");
+  const profileB = path.join(tmpDir, "r06c-b");
+  let b = await launchProfile(profileB, base);
+  try {
+    await waitReady(b.page);
+    await upload(b.page, normalFile);
+    await waitModal(b.page);
+    await confirmModal(b.page);
+    await waitList(b.page);
+    await b.page.waitForFunction(() => document.querySelectorAll("#item-list .item").length === 3, null, { timeout: 8000 });
+    await waitSaved(b.page);
+    await waitRowsEnabled(b.page);
+    const storedBefore = await waitStoredAfter(b.page, 0);
+    const originalExportPath = path.join(tmpDir, "r06c-original-export.rounds");
+    await exportFile(b.page, originalExportPath);
+    const originalSnapshot = fs.readFileSync(originalExportPath, "utf8");
+    await goHome(b.page);
+    for (const [label, file] of badFiles) {
+      await upload(b.page, file);
+      const message = await waitErrorWith(b.page, errorNeedles);
+      assert(message.includes("不能导入"), label + " error with existing record: " + message);
+      assert(await b.page.locator("#modal").isHidden(), label + " with existing record: no preview modal");
+      assertEqual(JSON.stringify(await storedRaw(b.page)), JSON.stringify(storedBefore), label + " did not overwrite the stored record");
+      await b.page.click('.nav-btn[data-route="list"]');
+      await waitList(b.page);
+      assertEqual(JSON.stringify(await countsOf(b.page)), JSON.stringify({ total: 3, checked: 0, issues: 0, pending: 3 }), label + " left counts intact");
+      await assertRowState(b.page, "alpha@1", { title: "东门", badge: "○ 待检" });
+      await assertRowState(b.page, "alpha@2", { title: "机柜", badge: "○ 待检" });
+      await goHome(b.page);
+    }
+    await shot(b.page, "24-integer-import-rejected-existing.png");
+
+    // Refresh keeps the record; closing and reopening the browser keeps it too.
+    await reopenReady(b.page);
+    await b.page.click("#continue-btn");
+    await waitList(b.page);
+    await waitRowsEnabled(b.page);
+    assertEqual(JSON.stringify(await countsOf(b.page)), JSON.stringify({ total: 3, checked: 0, issues: 0, pending: 3 }), "refresh restored the original record");
+    assertEqual(JSON.stringify(await storedRaw(b.page)), JSON.stringify(storedBefore), "refresh did not change the stored record");
+    // The original data can still be exported, byte for byte.
+    const afterExportPath = path.join(tmpDir, "r06c-after-failed-imports.rounds");
+    await exportFile(b.page, afterExportPath);
+    assertEqual(fs.readFileSync(afterExportPath, "utf8"), originalSnapshot, "export after refusals equals the original snapshot");
+    await closeContext(b.context);
+    b = await launchProfile(profileB, base);
+    await waitReady(b.page);
+    await b.page.click("#continue-btn");
+    await waitList(b.page);
+    await waitRowsEnabled(b.page);
+    assertEqual(JSON.stringify(await countsOf(b.page)), JSON.stringify({ total: 3, checked: 0, issues: 0, pending: 3 }), "browser restart restored the original record");
+    await assertRowState(b.page, "alpha@2", { title: "机柜", badge: "○ 待检" });
+    assertEqual(JSON.stringify(await storedRaw(b.page)), JSON.stringify(storedBefore), "browser restart did not change the stored record");
+  } finally {
+    await closeContext(b.context);
+  }
+
+  // 3. Int64 max - 1: one write reaches the maximum, the next write is refused
+  //    with a clear message and without wrapping or overwriting anything.
+  console.log("[r06c] case 3: max - 1 reaches Int64 max, then writes are refused");
+  const profileC = path.join(tmpDir, "r06c-c");
+  let c = await launchProfile(profileC, base);
+  try {
+    await waitReady(c.page);
+    await upload(c.page, maxMinusOneFile);
+    await waitModal(c.page);
+    await confirmModal(c.page);
+    await waitList(c.page);
+    await c.page.waitForFunction(() => document.querySelectorAll("#item-list .item").length === 3, null, { timeout: 8000 });
+    await waitSaved(c.page);
+    await waitRowsEnabled(c.page);
+    const beforeWrite = await waitStoredAfter(c.page, 0);
+    assert(beforeWrite.record.includes("\nclock 9223372036854775806\n"), "max - 1 imported");
+    await setStatus(c.page, "alpha@1", "issue");
+    const atMax = await waitStoredAfter(c.page, beforeWrite.revision);
+    assert(atMax.record.includes("\nclock 9223372036854775807\n"), "one write reaches Int64 max: " + atMax.record);
+    await assertRowState(c.page, "alpha@1", { badge: "! 异常" });
+    const storedAtMax = atMax;
+
+    // set_status at the maximum: refused, row unchanged, nothing stored.
+    await row(c.page, "alpha@2").locator(".btn-set-issue").click();
+    let message = await waitErrorWith(c.page, ["最大值", "无法继续写入", "更换数据文件"]);
+    assert(message.includes("仍可查看和导出"), "clock exhausted message explains export still works: " + message);
+    await assertRowState(c.page, "alpha@2", { badge: "○ 待检" });
+    assertEqual(JSON.stringify(await storedRaw(c.page)), JSON.stringify(storedAtMax), "refused set_status did not write");
+    await shot(c.page, "25-clock-exhausted.png");
+
+    // rename at the maximum: refused, title unchanged, nothing stored.
+    const target = row(c.page, "alpha@2");
+    await target.locator(".btn-rename").click();
+    await target.locator(".rename-input").fill("机柜 03");
+    await target.locator(".btn-rename-save").click();
+    message = await waitErrorWith(c.page, ["最大值", "更换数据文件"]);
+    await assertRowState(c.page, "alpha@2", { title: "机柜", badge: "○ 待检" });
+    assertEqual(JSON.stringify(await storedRaw(c.page)), JSON.stringify(storedAtMax), "refused rename did not write");
+
+    // add_tag at the maximum: refused, no tag, nothing stored.
+    await target.locator(".tag-input").fill("温度偏高");
+    await target.locator(".btn-add-tag").click();
+    message = await waitErrorWith(c.page, ["最大值", "更换数据文件"]);
+    assert(!((await target.locator(".tags").count()) && ((await target.locator(".tags").textContent()) || "").includes("温度偏高")),
+      "refused add_tag did not add a tag");
+    assertEqual(JSON.stringify(await storedRaw(c.page)), JSON.stringify(storedAtMax), "refused add_tag did not write");
+    assert(!message.includes("已保存"), "refusal does not claim a save: " + message);
+
+    // The maximum-clock record is still readable and exportable.
+    const exportedMaxPath = path.join(tmpDir, "r06c-max-export.rounds");
+    await exportFile(c.page, exportedMaxPath);
+    const exportedMax = fs.readFileSync(exportedMaxPath, "utf8");
+    assert(exportedMax.includes("\nclock 9223372036854775807\n"), "export carries the maximum clock: " + exportedMax);
+    await goList(c.page);
+    assertEqual(JSON.stringify(await countsOf(c.page)), JSON.stringify({ total: 3, checked: 1, issues: 1, pending: 2 }), "max-clock record counts after refusal");
+
+    // Refresh and browser restart still restore it; writes stay refused.
+    await reopenReady(c.page);
+    await c.page.click("#continue-btn");
+    await waitList(c.page);
+    await waitRowsEnabled(c.page);
+    assertEqual(JSON.stringify(await countsOf(c.page)), JSON.stringify({ total: 3, checked: 1, issues: 1, pending: 2 }), "refresh restored the max-clock record");
+    await assertRowState(c.page, "alpha@1", { badge: "! 异常" });
+    await assertRowState(c.page, "alpha@2", { title: "机柜", badge: "○ 待检" });
+    await row(c.page, "alpha@2").locator(".btn-set-issue").click();
+    await waitErrorWith(c.page, ["最大值", "无法继续写入"]);
+    assertEqual(JSON.stringify(await storedRaw(c.page)), JSON.stringify(storedAtMax), "refused write after refresh did not change storage");
+    await closeContext(c.context);
+    c = await launchProfile(profileC, base);
+    await waitReady(c.page);
+    await c.page.click("#continue-btn");
+    await waitList(c.page);
+    await waitRowsEnabled(c.page);
+    assertEqual(JSON.stringify(await countsOf(c.page)), JSON.stringify({ total: 3, checked: 1, issues: 1, pending: 2 }), "browser restart restored the max-clock record");
+    await row(c.page, "alpha@2").locator(".btn-set-issue").click();
+    await waitErrorWith(c.page, ["最大值", "无法继续写入"]);
+    assertEqual(JSON.stringify(await storedRaw(c.page)), JSON.stringify(storedAtMax), "refused write after restart did not change storage");
+  } finally {
+    await closeContext(c.context);
+  }
+
+  // 3b. Importing a legal snapshot whose clock is already Int64 max succeeds
+  //     as a read-only record: readable, exportable, writes refused.
+  console.log("[r06c] case 3b: legal record at Int64 max imports read-only");
+  const d0 = await launchProfile(path.join(tmpDir, "r06c-d"), base);
+  try {
+    await waitReady(d0.page);
+    await upload(d0.page, maxClockFile);
+    await waitModal(d0.page);
+    assert((await modalText(d0.page)).includes("新增 3 项"), "max-clock snapshot preview");
+    await confirmModal(d0.page);
+    await waitList(d0.page);
+    await d0.page.waitForFunction(() => document.querySelectorAll("#item-list .item").length === 3, null, { timeout: 8000 });
+    await waitSaved(d0.page);
+    await waitRowsEnabled(d0.page);
+    const atMax = await waitStoredAfter(d0.page, 0);
+    assert(atMax.record.includes("\nclock 9223372036854775807\n"), "max-clock snapshot imported as a legal record");
+    const outPath = path.join(tmpDir, "r06c-max-import-export.rounds");
+    await exportFile(d0.page, outPath);
+    assert(fs.readFileSync(outPath, "utf8").includes("\nclock 9223372036854775807\n"), "imported max-clock record exports");
+    await goList(d0.page);
+    await row(d0.page, "alpha@1").locator(".btn-set-issue").click();
+    await waitErrorWith(d0.page, ["最大值", "无法继续写入", "更换数据文件"]);
+    await assertRowState(d0.page, "alpha@1", { badge: "○ 待检" });
+    assertEqual(JSON.stringify(await storedRaw(d0.page)), JSON.stringify(atMax), "imported max-clock record untouched by refused write");
+  } finally {
+    await closeContext(d0.context);
+  }
+
+  // 4. A damaged stored record is preserved byte for byte, with visible
+  //    recovery instructions, a raw backup download and an explicit
+  //    replacement path; no automatic reset or overwrite happens.
+  console.log("[r06c] case 4: damaged local record is preserved with recovery instructions");
+  const damagedText = "moonbit-crdt-board-local\nversion 1\nwriter alpha\nclock 9223372036854775808\nsnapshot\n" +
+    clock("9223372036854775808");
+  const profileD = path.join(tmpDir, "r06c-damaged");
+  let d = await launchProfile(profileD, base);
+  try {
+    await waitReady(d.page);
+    await putStored(d.page, damagedText, 7);
+    await reopenReady(d.page);
+    await d.page.waitForSelector("#damaged-record:not([hidden])", { timeout: 8000 });
+    const panelText = (await d.page.locator("#damaged-record").textContent()) || "";
+    for (const needle of ["无法读取", "原始记录仍原样保留", "没有被覆盖", "下载原始记录备份", "新建巡检"]) {
+      assert(panelText.includes(needle), "damaged panel explains recovery (" + needle + "): " + panelText);
+    }
+    const injected = { record: damagedText, savedAt: 1700000000000, revision: 7 };
+    assertEqual(JSON.stringify(await storedRaw(d.page)), JSON.stringify(injected), "damaged record kept byte for byte");
+    assert(await d.page.locator("#continue-btn").isDisabled(), "continue disabled for a damaged record");
+    assert(await d.page.locator("#home-import-btn").isDisabled(), "import disabled for a damaged record");
+    assert(await d.page.locator('.nav-btn[data-route="list"]').isDisabled(), "list nav disabled for a damaged record");
+    assert(await d.page.locator("#home-current").isHidden(), "no empty current-round card shown");
+    assert((await d.page.locator("#save-status").textContent()).includes("无法读取"), "save status says the record cannot be read");
+    await shot(d.page, "26-damaged-record.png");
+
+    // Raw backup download gives the original bytes back unchanged.
+    const rawPath = path.join(tmpDir, "r06c-damaged-backup.txt");
+    const [rawDownload] = await Promise.all([
+      d.page.waitForEvent("download"),
+      d.page.click("#export-raw-btn"),
+    ]);
+    await rawDownload.saveAs(rawPath);
+    assertEqual(fs.readFileSync(rawPath, "utf8"), damagedText, "raw backup equals the original damaged record");
+    assert((await d.page.locator("#message").textContent()).includes("已导出原始记录备份"), "raw backup message");
+    assertEqual(JSON.stringify(await storedRaw(d.page)), JSON.stringify(injected), "raw backup did not change storage");
+
+    // Reload keeps the damaged original and the panel.
+    await reopenReady(d.page);
+    await d.page.waitForSelector("#damaged-record:not([hidden])", { timeout: 8000 });
+    assertEqual(JSON.stringify(await storedRaw(d.page)), JSON.stringify(injected), "reload kept the damaged record");
+
+    // Uploading a valid file while damaged is refused clearly and stores nothing.
+    await upload(d.page, normalFile);
+    const importMessage = await waitErrorWith(d.page, ["损坏", "新建巡检"]);
+    assert(importMessage.includes("无法合并导入"), "import while damaged is refused: " + importMessage);
+    assert(await d.page.locator("#modal").isHidden(), "no preview modal while damaged");
+    assertEqual(JSON.stringify(await storedRaw(d.page)), JSON.stringify(injected), "refused import kept the damaged record");
+
+    // New round needs an explicit confirmation that names the replacement.
+    await d.page.click("#new-round-btn");
+    await waitModal(d.page);
+    assertEqual(await d.page.locator("#modal-title").textContent(), "替换损坏的本机记录？", "damaged replacement modal title");
+    const modalBody = await modalText(d.page);
+    assert(modalBody.includes("原始损坏记录不再保留") && modalBody.includes("下载原始记录备份"), "damaged replacement modal body: " + modalBody);
+    await cancelModal(d.page);
+    assertEqual(JSON.stringify(await storedRaw(d.page)), JSON.stringify(injected), "cancel kept the damaged record");
+    assert(await d.page.locator("#damaged-record").isVisible(), "cancel keeps the damaged panel");
+    await d.page.click("#new-round-btn");
+    await waitModal(d.page);
+    await confirmModal(d.page);
+    await waitList(d.page);
+    await d.page.waitForFunction(() => document.querySelectorAll("#item-list .item").length === 3, null, { timeout: 8000 });
+    await waitSaved(d.page);
+    await waitRowsEnabled(d.page);
+    const replaced = await waitStoredAfter(d.page, 7);
+    assert(replaced.record.startsWith("moonbit-crdt-board-local\nversion 1\nwriter "), "explicit new round replaced the damaged record");
+    assert(replaced.record !== damagedText, "damaged bytes are no longer the current record");
+    assert(await d.page.locator("#damaged-record").isHidden(), "damaged panel hidden after explicit replacement");
+    assertEqual(JSON.stringify(await countsOf(d.page)), JSON.stringify({ total: 3, checked: 0, issues: 0, pending: 3 }), "new round works");
+    await reopenReady(d.page);
+    await d.page.click("#continue-btn");
+    await waitList(d.page);
+    await waitRowsEnabled(d.page);
+    assertEqual(JSON.stringify(await countsOf(d.page)), JSON.stringify({ total: 3, checked: 0, issues: 0, pending: 3 }), "new round survives reload");
+  } finally {
+    await closeContext(d.context);
+  }
+
+  // 5. Valid handover files keep merging across two devices, and delete-wins
+  //    still holds through the browser UI.
+  console.log("[r06c] case 5: multi-device edits and delete-wins");
+  const profileE = path.join(tmpDir, "r06c-e");
+  const profileF = path.join(tmpDir, "r06c-f");
+  let e = await launchProfile(profileE, base);
+  let f = null;
+  try {
+    await ensureServiceWorker(e.page);
+    await createRound(e.page);
+    const writerE = await writerOf(e.page);
+    const docE = await docOf(e.page);
+    const door = writerE + "@1";
+    const rack = writerE + "@2";
+    const initialPath = path.join(tmpDir, "r06c-e-initial.rounds");
+    await exportFile(e.page, initialPath);
+    f = await launchProfile(profileF, base);
+    await waitReady(f.page);
+    await upload(f.page, initialPath);
+    await waitModal(f.page);
+    await confirmModal(f.page);
+    await waitList(f.page);
+    await f.page.waitForFunction(() => document.querySelectorAll("#item-list .item").length === 3, null, { timeout: 8000 });
+    await waitSaved(f.page);
+    await waitRowsEnabled(f.page);
+    const writerF = await writerOf(f.page);
+    assert(writerF !== writerE, "second device uses its own identity");
+    assertEqual(await docOf(f.page), docE, "second device keeps the document id");
+
+    // E renames, F marks abnormal and tags; both edits survive the exchange.
+    await e.page.click('.nav-btn[data-route="list"]');
+    await waitList(e.page);
+    await waitRowsEnabled(e.page);
+    await renameItem(e.page, rack, "机柜 03");
+    await setStatus(f.page, rack, "issue");
+    await addTag(f.page, rack, "温度偏高");
+    const eHandover = path.join(tmpDir, "r06c-e-handover.rounds");
+    const fHandover = path.join(tmpDir, "r06c-f-handover.rounds");
+    await exportFile(e.page, eHandover);
+    await exportFile(f.page, fHandover);
+    await upload(f.page, eHandover);
+    await waitModal(f.page);
+    assert((await modalText(f.page)).includes("新增 0 项，变更 1 项"), "F previews E's rename");
+    await confirmModal(f.page);
+    await upload(e.page, fHandover);
+    await waitModal(e.page);
+    assert((await modalText(e.page)).includes("新增 0 项，变更 1 项"), "E previews F's status and tag");
+    await confirmModal(e.page);
+    for (const page of [e.page, f.page]) {
+      await page.click('.nav-btn[data-route="list"]');
+      await waitList(page);
+      await waitRowsEnabled(page);
+      await assertRowState(page, rack, { title: "机柜 03", badge: "! 异常", tag: "温度偏高" });
+    }
+
+    // A deletion tombstone hides the card; an older handover file cannot bring it back.
+    const mergedPath = path.join(tmpDir, "r06c-e-merged.rounds");
+    await exportFile(e.page, mergedPath);
+    const mergedText = fs.readFileSync(mergedPath, "utf8");
+    const deletedPath = fixture("r06c-e-deleted.rounds", mergedText.replace(/\nend\n$/, "\ndel " + door + "\nend\n"));
+    await upload(e.page, deletedPath);
+    await waitModal(e.page);
+    let text = await modalText(e.page);
+    assert(text.includes("新增 0 项，变更 0 项") && text.includes("合并后共 2 项"), "deletion preview drops the card: " + text);
+    await confirmModal(e.page);
+    await e.page.click('.nav-btn[data-route="list"]');
+    await waitList(e.page);
+    await e.page.waitForFunction(() => document.querySelectorAll("#item-list .item").length === 2, null, { timeout: 8000 });
+    assert(await row(e.page, door).count() === 0, "deleted card is hidden");
+    await assertRowState(e.page, rack, { title: "机柜 03", badge: "! 异常", tag: "温度偏高" });
+
+    // The older handover still lists the deleted card; delete wins.
+    await upload(e.page, initialPath);
+    await waitModal(e.page);
+    text = await modalText(e.page);
+    assert(text.includes("新增 0 项，变更 0 项") && text.includes("合并后共 2 项"), "older file cannot revive the card: " + text);
+    await confirmModal(e.page);
+    await e.page.click('.nav-btn[data-route="list"]');
+    await waitList(e.page);
+    await e.page.waitForFunction(() => document.querySelectorAll("#item-list .item").length === 2, null, { timeout: 8000 });
+    await assertRowState(e.page, rack, { title: "机柜 03", badge: "! 异常", tag: "温度偏高" });
+    await shot(e.page, "27-delete-wins.png");
+    await reopenReady(e.page);
+    await e.page.click("#continue-btn");
+    await waitList(e.page);
+    await waitRowsEnabled(e.page);
+    assertEqual(JSON.stringify(await countsOf(e.page)), JSON.stringify({ total: 2, checked: 1, issues: 1, pending: 1 }), "delete-wins state survives reload");
+  } finally {
+    try { await e.context.close(); } catch (error) {}
+    if (f) { try { await f.context.close(); } catch (error) {} }
+  }
+
+  testsRun += 1;
+  console.log("[r06c] ok");
+}
+
 async function main() {
   const args = process.argv.slice(2);
   let only = "all";
@@ -1924,6 +2404,7 @@ async function main() {
     if (only === "all" || only === "h06") await testH06(base, tmpDir);
     if (only === "all" || only === "r06") await testR06(base, tmpDir);
     if (only === "all" || only === "r06a") await testR06Update(base, tmpDir);
+    if (only === "all" || only === "r06c") await testR06C(base, tmpDir);
   } finally {
     if (typeof server.closeAllConnections === "function") server.closeAllConnections();
     await Promise.race([

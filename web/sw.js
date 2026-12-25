@@ -10,7 +10,7 @@
 //   * once the last page on the previous version is closed, the browser
 //     activates the waiting version; `activate` below then removes the old
 //     cache.  A page opened after that runs the new version.
-const CACHE_NAME = "moonbit-rounds-v6";
+const CACHE_NAME = "moonbit-rounds-v7";
 const CACHE_VERSION = CACHE_NAME.slice("moonbit-rounds-v".length);
 const INDEX_URL = new URL("./index.html", self.location).href;
 const ASSETS = [
