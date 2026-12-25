@@ -15,15 +15,15 @@
 
 ## 正式发布验证（FORMAL）
 
-只使用 Mooncakes 上真实公开的版本，仓库当前公开基线为 `0.1.0`：
+仓库当前依赖 Mooncakes 上真实公开的 `kkkkikun/moonbit-crdt@0.2.0`。固定输入仍是从公开 `0.1.0` 生成的升级样本：
 
 - 固定样本：`samples/upgrade/0.1.0/local_record.txt`、`snapshot.txt`，由消费者临时模块安装公开 `kkkkikun/moonbit-crdt@0.1.0` 后经 `Session::save_local()` / `export_snapshot()` 生成，命令 `bash tools/make_upgrade_fixtures.sh`，校验 `samples/upgrade/0.1.0/SHA256SUMS`，生成记录 `docs/evidence/h07_fixture_generation.log`。
 - 长期测试源码：`upgrade_migration_test.mbt`，内嵌上述固定字节，只调用公开 API。当前 `moon.mod` 解析公开 `0.2.0`，`moon test` 14/14（含 `upgrade_migration_test.mbt` 固定 0.1.0 样本迁移与 R06-C 的 7 例整数安全回归）。
-- 正式 0.2.0 升级步骤（待 0.2.0 真正发布后执行，当前不可标记完成）：把 `moon.mod` 依赖改为公开 `kkkkikun/moonbit-crdt@0.2.0`，`moon check`、`moon test`（同一 `upgrade_migration_test.mbt` 读取固定 0.1.0 样本并恢复/编辑/重启/双端合并）、`bash tools/build_web.sh`、浏览器双端交班复验，并更新 R04 状态。
+- 正式升级结果：`moon tree` 解析公开 `0.2.0`；`moon check`、`moon test` 14/14、固定样本校验、构建、整数边界回归 153 项和浏览器 8 场景通过。PR #2 的远程 CI、合并后 main CI 均通过，R04 正式升级已完成；证据见 `docs/evidence/h11_formal_upgrade_build.log`、`docs/evidence/r06c_clean_ci.log` 与 GitHub Actions。
 
-### 正式 0.2.0 升级复验清单（H11，仅准备，未执行）
+### 正式 0.2.0 升级复验清单（H11，历史准备记录）
 
-前置条件：上游负责人授权并已真正在 Mooncakes 发布 `kkkkikun/moonbit-crdt@0.2.0`，且上游在全新空目录用 registry `0.2.0` 的消费者安装验证通过（步骤见上游 `docs/RELEASE_0.2.0_CHECKLIST.md`）。本轮未执行以下任何步骤：
+以下是 2026-12-21 的准备记录。当时的发布前置条件后来满足，正式升级按上面的结果完成；本清单保留用于追溯，不代表当前仍待执行。
 
 ```sh
 export PATH="$HOME/.moon/bin:$PATH"
@@ -42,7 +42,7 @@ node tools/browser_test.cjs --screenshots docs/screenshots
 # 必须通过 [r02]/[r03]/[h01]/[h02]/[h06] 共 5 个场景
 ```
 
-通过后的更新与勾选条件：
+当时拟定的更新与勾选条件：
 
 1. 把正式升级构建、测试、样本与浏览器日志保存到 `docs/evidence/`（例如 `h11_formal_upgrade_build.log`、`h11_formal_upgrade_browser.log`），更新本文件 FORMAL 状态与覆盖记录、`PLAN.md`、`docs/ACCEPTANCE.md`、`README.md` 中“0.2.0 未发布/升级待办”表述；如实记录发布日期、registry 解析结果、7/7 与 5 场景。
 2. 只有远程 GitHub Actions 在推送后全绿，且上述公开 0.2.0 依赖、7/7、固定样本迁移、构建/样本哈希与 5 个浏览器场景全部通过并归档后，才可评估勾选 R04；任何一项失败则保留失败日志且 R04 继续不勾选。
