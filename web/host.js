@@ -520,6 +520,7 @@
       kind.textContent = row.kind === "NEW" ? "新增" : "变更";
       li.appendChild(kind);
       const text = document.createElement("span");
+      text.className = "preview-detail";
       text.textContent = row.title + " · " + (STATUS_TEXT[row.status] || row.status) +
         (row.tags.length ? " · " + row.tags.join("、") : "");
       li.appendChild(text);
@@ -561,18 +562,23 @@
     okBtn.type = "button";
     okBtn.className = "btn btn-ok btn-set-ok";
     okBtn.textContent = "正常";
+    okBtn.dataset.active = item.status === "ok" ? "1" : "0";
+    okBtn.setAttribute("aria-pressed", item.status === "ok" ? "true" : "false");
     okBtn.disabled = disabled;
     okBtn.addEventListener("click", () => applyDomain(core.set_status(currentRecord, item.id, "ok")));
     const issueBtn = document.createElement("button");
     issueBtn.type = "button";
     issueBtn.className = "btn btn-issue btn-set-issue";
     issueBtn.textContent = "异常";
+    issueBtn.dataset.active = item.status === "issue" ? "1" : "0";
+    issueBtn.setAttribute("aria-pressed", item.status === "issue" ? "true" : "false");
     issueBtn.disabled = disabled;
     issueBtn.addEventListener("click", () => applyDomain(core.set_status(currentRecord, item.id, "issue")));
     const renameBtn = document.createElement("button");
     renameBtn.type = "button";
     renameBtn.className = "btn btn-rename";
     renameBtn.textContent = "改名";
+    renameBtn.setAttribute("aria-expanded", "false");
     renameBtn.disabled = disabled;
     actions.appendChild(okBtn);
     actions.appendChild(issueBtn);
@@ -648,10 +654,12 @@
     renameForm.appendChild(cancelNameBtn);
     renameBtn.addEventListener("click", () => {
       renameForm.hidden = !renameForm.hidden;
+      renameBtn.setAttribute("aria-expanded", renameForm.hidden ? "false" : "true");
       if (!renameForm.hidden) renameInput.focus();
     });
     cancelNameBtn.addEventListener("click", () => {
       renameForm.hidden = true;
+      renameBtn.setAttribute("aria-expanded", "false");
     });
     renameForm.addEventListener("submit", (event) => {
       event.preventDefault();
@@ -728,23 +736,27 @@
       node.disabled = !showRetry;
     }
     let exportText = "尚未导出";
+    let exportState = "pending";
     if (lastExport.at) {
       if (lastExport.record === savedRecord && savedRecord === currentRecord && saveState.status === "saved") {
         exportText = "已导出 " + formatTime(lastExport.at) + "：" + lastExport.filename;
+        exportState = recordDamaged ? "pending" : "saved";
       } else {
         exportText = "已导出 " + formatTime(lastExport.at) + "；之后有修改，需重新导出";
+        exportState = recordDamaged ? "pending" : "stale";
       }
     }
     const handoverExport = $("handover-export-status");
-    if (handoverExport) handoverExport.textContent = exportText;
+    if (handoverExport) {
+      handoverExport.textContent = exportText;
+      handoverExport.dataset.state = exportState;
+    }
     // The home page shows the same two facts side by side: saved on this
     // device is one thing, a handover file handed over is another.
     const homeExport = $("home-export-status");
     if (homeExport) {
       homeExport.textContent = "交班文件：" + exportText;
-      homeExport.dataset.state = !recordDamaged && lastExport.at &&
-        lastExport.record === savedRecord && savedRecord === currentRecord &&
-        saveState.status === "saved" ? "saved" : "pending";
+      homeExport.dataset.state = exportState;
     }
     const exportBtn = $("export-btn");
     if (exportBtn) {
@@ -760,6 +772,7 @@
       ? "本机记录已在其他标签页更新，本页只读。请刷新后继续。"
       : "本机记录已在另一个标签页打开，本页只读。请关闭其他标签页后刷新。";
     const usableDoc = currentRecord !== "" && !recordDamaged;
+    document.body.dataset.hasDoc = usableDoc ? "1" : "0";
     $("new-round-btn").disabled = inputDisabled();
     $("continue-btn").disabled = !usableDoc || lockPending;
     $("home-import-btn").disabled = inputDisabled() || recordDamaged;
@@ -767,6 +780,15 @@
     for (const btn of document.querySelectorAll(".nav-btn")) {
       if (btn.dataset.route !== "home") btn.disabled = !usableDoc;
     }
+  }
+
+  function setProgress(prefix, total, checked, issues) {
+    const okNode = $(prefix + "-progress-ok");
+    const issueNode = $(prefix + "-progress-issue");
+    if (!okNode || !issueNode) return;
+    const okCount = Math.max(0, checked - issues);
+    okNode.style.width = total > 0 ? ((okCount / total) * 100).toFixed(2) + "%" : "0%";
+    issueNode.style.width = total > 0 ? ((issues / total) * 100).toFixed(2) + "%" : "0%";
   }
 
   function renderAll() {
@@ -809,7 +831,17 @@
     $("home-summary").textContent =
       "已检 " + all.checked + "/" + all.total + " · 异常 " + all.issues + " · 待检 " + all.pending;
     $("list-doc-id").textContent = all.doc;
-    $("list-writer-chip").textContent = "本机身份 " + all.writer;
+    const listWriterChip = $("list-writer-chip");
+    listWriterChip.textContent = "";
+    const writerLabel = document.createElement("span");
+    writerLabel.className = "writer-label";
+    writerLabel.textContent = "本机身份";
+    const writerVal = document.createElement("span");
+    writerVal.className = "mono writer-val";
+    writerVal.textContent = all.writer;
+    listWriterChip.appendChild(writerLabel);
+    listWriterChip.appendChild(document.createTextNode(" "));
+    listWriterChip.appendChild(writerVal);
 
     $("count-total").textContent = String(all.total);
     $("count-checked").textContent = String(all.checked);
@@ -820,6 +852,16 @@
     $("handover-checked").textContent = String(all.checked);
     $("handover-issues-total").textContent = String(all.issues);
     $("handover-pending-total").textContent = String(all.pending);
+
+    const hasIssues = all.issues > 0 ? "1" : "0";
+    const listIssueCell = $("list-count-issue-cell");
+    if (listIssueCell) listIssueCell.dataset.nonzero = hasIssues;
+    const handoverIssueCell = $("handover-count-issue-cell");
+    if (handoverIssueCell) handoverIssueCell.dataset.nonzero = hasIssues;
+
+    setProgress("home", all.total, all.checked, all.issues);
+    setProgress("list", all.total, all.checked, all.issues);
+    setProgress("handover", all.total, all.checked, all.issues);
 
     for (const btn of document.querySelectorAll(".filter-btn")) {
       btn.setAttribute("aria-pressed", btn.dataset.filter === viewFilter ? "true" : "false");
@@ -858,7 +900,9 @@
       pendingCount = pendings.length;
       for (const item of pendings) pendingNode.appendChild(renderSummaryItem(item, "pending"));
     }
-    $("handover-issue-count").textContent = String(issueCount);
+    const issuePill = $("handover-issue-count");
+    issuePill.textContent = String(issueCount);
+    issuePill.dataset.nonzero = issueCount > 0 ? "1" : "0";
     $("handover-pending-count").textContent = String(pendingCount);
     $("handover-issues-empty").hidden = issueCount !== 0;
     $("handover-pending-empty").hidden = pendingCount !== 0;
@@ -869,6 +913,7 @@
 
   function setRoute(next) {
     if (next !== "home" && (currentRecord === "" || recordDamaged)) next = "home";
+    const changed = route !== next;
     route = next;
     $("home-view").hidden = route !== "home";
     $("list-view").hidden = route !== "list";
@@ -881,6 +926,9 @@
       }
     }
     renderAll();
+    if (changed) {
+      window.scrollTo(0, 0);
+    }
   }
 
   function markStaleConflict() {
@@ -1181,6 +1229,11 @@
     $("modal-confirm").addEventListener("click", () => {
       const handler = modalHandler;
       if (handler) handler();
+    });
+    document.addEventListener("keydown", (event) => {
+      if (event.key === "Escape" && !$("modal").hidden) {
+        closeModal();
+      }
     });
     window.addEventListener("beforeunload", () => releaseLock());
     $("offline-retry").addEventListener("click", retryOffline);
