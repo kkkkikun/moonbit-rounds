@@ -157,3 +157,23 @@
 - GitHub Pages 部署工作流成功；线上 [巡记体验站](https://kkkkikun.github.io/moonbit-rounds/) 已返回 Service Worker 缓存版本 `moonbit-rounds-v7`。
 - 第二轮招募帖 [moonbit-crdt Issue #46](https://github.com/kkkkikun/moonbit-crdt/issues/46) 已补充线上更新说明、整数边界保护和模拟数据提醒。当前仍没有真人试用反馈。
 - 下一步先收集并归纳真实试用反馈，不安排 cheap 模型进行大规模功能扩张。可让它处理可复现的小问题：按反馈修文案、补浏览器回归、修阻断试用的缺陷。收到至少几份具体反馈后，再由规划者定义 R07–R09 的范围与验收条件。
+
+## 界面视觉与交互优化（2026-12-28）
+
+定位：面向 `moonbit-crdt` 上游演示的离线巡检界面升级，保持纯静态零外链（无外部字体/CDN 请求，符合 `foreignRequests === 0` 约束）、不改动任何 MoonBit 领域代码与合并逻辑、公开依赖保持 `kkkkikun/moonbit-crdt@0.2.0`、`web/rounds_core.js` 与固定样本逐字节不变。
+
+- **视觉系统与排版**（`web/app.css`、`web/index.html`、`web/icon.svg`、`web/manifest.webmanifest`）：重构为暖纸底（`#f4f3ef`）+ 深海岩蓝（`#0f293d`）+ 暖琥珀「巡」徽章（`#f7c459`/`#e39c25`）的精密现场手账风格；顶栏增加居中容器与 `moonbit-crdt` 仓库徽章入口；顶部状态条细化指示灯与等宽数字；首页新增纯内联 SVG 双设备离线 CRDT 合并示意微图（设备甲改名 ⇄ `.rounds` ⇄ 设备乙标异常），并在已有巡检单时自动折叠示意区、将「继续上次巡检」提升为主操作、把「新建巡检」与「导入交班文件」并排次级展示以防误覆盖。
+- **清单、交班与弹窗交互**（`web/host.js`、`web/app.css`、`web/index.html`）：
+  - 首页当前单、清单页与交班页新增正常（青绿）/ 异常（砖红）分段进度条与等宽数字计数卡（异常为 0 时保持中性、非 0 时醒目提示）；
+  - 清单筛选改用分段控制器；检查项卡片「正常 / 异常」按钮新增激活实心状态（`data-active` + `aria-pressed`），一眼区分当前状态；改名切换补齐 `aria-expanded`；
+  - 交班页修复窄屏下「文件导出」标签折行问题，按「已导出 / 之后有修改 / 尚未导出」区分配色，导出/导入按钮双栏并排让异常项与待检项首屏可见；
+  - 底部导航增加内联 SVG 图标，桌面端（`>= 720px`）自动收拢为居中悬浮胶囊导航栏；预览弹窗支持桌面端居中展示、结构化「新增 / 变更」徽章行与 `Escape` 键关闭；切换路由自动滚回顶部。
+- **离线缓存与部署清单**（`web/sw.js`、`deploy/artifacts.sha256`）：Service Worker 缓存版本升至 `moonbit-rounds-v8`（保持 R06-A 无 `skipWaiting` 更新生命周期），重新生成 `deploy/artifacts.sha256`（7 个文件，其中 `web/rounds_core.js` SHA-256 `3d3fd998…` 未变）。
+- **实测发现并当场修复的界面缺陷**：① 首次引导第 2 步 `<b>已就绪</b>` 在 grid 布局下纵向折行 → 改为相对定位 + `padding-left` 自然行内排版；② 路由与弹窗的 `opacity` 淡入动画导致切换瞬间出现半透明画面 → 移除初始透明淡入；③ 1280×800 桌面端实测发现激活态「正常 / 异常」按钮悬停时被低优先级浅底规则覆盖导致白字低对比度 → 用 `:not([data-active="1"])` 隔离未激活悬停态并补齐激活态悬停样式。
+- **验证命令与证据**（Linux Ubuntu 24.04，Node v22.23.5，Google Chrome 158.0.8127.36，playwright-core 1.65.2，moon 0.1.20261218 / moonc v1.0.0-rc3+59b6157b9）：
+  - `moon tree` 确认为 `kkkkikun/moonbit-crdt@0.2.0`；`moon check` 0 warnings/0 errors；`moon test` 14/14；
+  - `(cd samples/upgrade/0.1.0 && sha256sum -c SHA256SUMS)` 通过；
+  - `node tools/integer_regression_test.cjs` 153 项通过；
+  - `CHROME_PATH=/usr/bin/google-chrome node tools/browser_test.cjs --screenshots docs/screenshots` 全部 8 组场景通过（`r02`/`r03`/`h01`/`h02`/`h06`/`r06`/`r06a`/`r06c`，覆盖 390×844 小屏、断网、重启、双隔离浏览器交班、更新等待与整数边界，无外域请求），重拍全部 27 张 `docs/screenshots/*.png` 并逐张目视核查；另在 1280×800 桌面视口实测首页、清单（含正常/异常/待检三态）与交班页；
+  - 提交后执行 `bash tools/verify_deploy.sh` 全部 7 项通过（清单一致性、文件集合、Git 洁净、正式依赖 0.2.0、0.1.0 固定样本、源码重建 `web/rounds_core.js` 逐字节一致、`moon test` 14/14）。
+- **缺口与下一步**：仅做本地提交，未推送、未部署 Pages、未改动远程站点；真机移动端与不同浏览器（Safari/Firefox）的手感尚待线上预览或真机试用反馈。下一步：交负责人评审视觉与提交记录，确认后再决定是否推送与部署更新。
